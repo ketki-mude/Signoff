@@ -1,0 +1,9 @@
+check .env LLM_API_KEY=REDACTED i put already
+
+---
+
+yes push
+
+---
+
+every tool is set right? do you anything esle use everything nicely ok
