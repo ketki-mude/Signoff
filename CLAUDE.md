@@ -1,0 +1,116 @@
+# Signoff — project context
+
+## What we are building
+Signoff: review the decisions in an AI-written PR, not the diff.
+An AI-written PR may be 600 lines but contain ~6 real decisions. Signoff:
+1. EXTRACT decisions from the coding agent's Entire checkpoint (session transcript)
+2. CHECK each decision against team memory in Cognee → cleared / conflict / new
+3. A human SIGNS OFF only the "new" ones → saved to Cognee as precedent
+4. Produces an AUDIT RECORD: what the human approved vs. what precedent cleared
+Each sign-off becomes precedent, so future reviews need less human time.
+
+Context: Agentic AI Hackathon 2.0, Track 4 (AI Code Review and Governance).
+
+## Hard rules (judging requirements — never break)
+- Cognee is load-bearing: check() must call Cognee recall live, every time. Never hardcode or precompute verdicts.
+- Memory must survive a process restart (stored by Cognee, not in Python memory or LLM context).
+- memory=False skips Cognee entirely. With no evidence, every decision is "new".
+- At least 2 distinct sources in Cognee. Datasets: incidents, tickets, standards, signoffs, checkpoints.
+- Sample data only. No secrets in code or commits.
+
+## Verdict rules
+- cleared: recalled memory contains a precedent or standard that supports the decision
+- conflict: recalled memory contains an incident or standard that contradicts it
+- new: no relevant evidence
+- A high-severity Snyk finding on the decision's lines means it can never be "cleared".
+- Every evidence ID must appear in the recall results; drop any ID the LLM invents.
+
+## Repo layout
+- signoff/ — backend (Person 1)
+- app.py, ui/ — Streamlit UI (Person 2)
+- data/ — seed memory files; every item has an ID (INC-104, STD-2, P12…)
+- data/fixtures/ — sample `entire checkpoint explain` output, sample Snyk JSON
+- data/prs.json — PR number → checkpoint ID, title, lines changed
+The Contract below is the only interface between backend and UI. Change it only when both people agree.
+
+## Contract (signoff/core.py implements; ui/mock_core.py mocks)
+```python
+list_prs()                                  -> list[PRSummary]
+extract(checkpoint_id)                      -> list[Decision]
+check(decisions, memory=True)               -> list[Verdict]
+sign_off(pr_id, decision_id, reviewer)      -> Verdict
+audit(pr_id)                                -> AuditRecord
+graph(decision_id)                          -> Graph
+metrics()                                   -> Metrics
+ask(question)                               -> Answer
+```
+```json
+PRSummary:  {"pr_id": 1, "title": "Add order export endpoint", "lines_changed": 612, "checkpoint": "01K9..."}
+Decision:   {"id": "PR1-D4", "decision": "Removed rate limiter from /login",
+             "why": "Agent: 'tests were slow'", "files": ["api/login.py:12-18"], "checkpoint": "01K9..."}
+Verdict:    Decision + {"verdict": "cleared|conflict|new",
+             "evidence": [{"type": "incident|standard|precedent|ticket|checkpoint", "id": "INC-104", "text": "..."}],
+             "snyk": null | {"severity": "high", "rule": "...", "line": 14},
+             "precedent_id": null | "P-21"}
+AuditRecord: {"pr_id": 1, "human_approved": [{"id","decision","reviewer","at","precedent_id"}],
+              "precedent_cleared": [{"id","decision","precedent_ids"}],
+              "blocked": [{"id","decision","evidence_ids"}], "checkpoints": [], "generated_at": "..."}
+Graph:   {"nodes": [{"id","label","type"}], "edges": [{"source","target","label"}]}
+Metrics: {"reviews": [{"pr_id","at","decisions","cleared","conflict","new","human_seconds"}], "auto_cleared_pct": 0.0}
+Answer:  {"answer": "...", "sources": [{"type","id"}]}
+```
+
+## Demo story (keep all seed data consistent with this)
+PR #1 "Add order export endpoint" → 6 decisions:
+- PR1-D1 cache the order list → cleared (P12)
+- PR1-D2 read-only replica client for export → cleared (STD-4)
+- PR1-D3 stdlib csv writer → cleared (P03)
+- PR1-D4 removed rate limiter on /login ("tests were slow") → conflict (INC-104, STD-2)
+- PR1-D5 no pagination, hardcoded LIMIT 1000 → new
+- PR1-D6 retry export job 3 times → new
+Human signs off D5 and D6. Restart. PR #2 "Add invoice export endpoint" repeats both patterns → cleared by the new precedents.
+If data/incident_note.md and data/support_ticket.md (organizer starter files) describe a different incident, adapt INC-104 so the conflict links to the real starter incident.
+
+## Tech
+Python 3.11+, cognee, streamlit, streamlit-agraph, pydantic, requests, python-dotenv, pytest.
+LLM client is OpenAI-compatible and configured by env: LLM_BASE_URL, LLM_API_KEY, LLM_MODEL
+(OpenAI by default; AIsa gateway if its endpoint is OpenAI-compatible).
+All config from .env (gitignored). Provide .env.example with names only.
+
+## Code standards (we are scored on security with Snyk)
+- No secrets in code. .env and .cache/ in .gitignore.
+- subprocess with argument lists only; never shell=True.
+- Validate checkpoint IDs (26-char ULID or 12-char hex) before passing them to any CLI.
+- No eval/exec, no pickle. Timeouts on every network call.
+- Pin versions in requirements.txt.
+- Any failure (Cognee, LLM, Entire, Hotdata) → readable error, never a crash or stack trace in the UI.
+
+## Workflow
+- Work milestone by milestone. After each: run it, show me the output, then commit with a clear message. Entire links each commit to a checkpoint. Do not push unless I ask.
+- If we change approach (e.g. memory layout), say so clearly in the commit message — these are our demo decision checkpoints.
+- Unsure about a library API (cognee, Entire CLI flags, Hotdata REST)? Check the installed version (help(), --help) or official docs. Do not guess.
+
+## Implementation notes (decisions made while building — keep in sync)
+- Python: use the 3.12 venv at `.venv` (`uv venv --python 3.12 .venv`). System python3 is 3.14, too new for cognee's deps.
+- Run tests: `.venv/bin/python -m pytest -q`
+- Contract types live in `signoff/models.py` (pydantic v2). Both `signoff/core.py` and `ui/mock_core.py`
+  return these models, not dicts; use `.model_dump()` for JSON. Failures are raised as `SignoffError`
+  with a readable message; the UI catches that and shows the message.
+- Seed memory is Markdown in `data/`, one `## <ID> — <title>` section per item with a `Related:` line:
+  `incident_note.md` (incidents), `support_ticket.md` (tickets), `standards.md`, `past_signoffs.md` (signoffs),
+  `checkpoints/*.md` (checkpoints). The incident note and support ticket are our own stand-ins until the
+  organizer starter files arrive. Seed precedents keep `P03`/`P12`; new sign-offs get `P-<n>`.
+- `signoff/memory.py` stores each item in Cognee as its own document starting with `ID: <id>`, so recall
+  results map back to IDs. `python -m signoff.cli load` resets memory to the seed files (demo reset).
+- `signoff/config.py` must run before `import cognee`: it drops empty `.env` values (cognee would treat
+  `LLM_MODEL=` as an empty model), stores Cognee data in `.cache/cognee/`, and points `COGNEE_ENV_FILE` at
+  an empty file so cognee doesn't re-load `.env`. Cognee reuses `LLM_API_KEY` for embeddings.
+- Cognee is used locally as a library: no Cognee account or login. Session memory is off (`CACHING=false`).
+- Each dataset is its own graph, and Cognee answers per dataset. `memory.recall()` merges CHUNKS results
+  across datasets and ranks them by vector distance (lower is closer). `memory.answer()` asks only the
+  datasets of the 3 closest items and drops replies of `NO_ANSWER`.
+- Graph per dataset can be read with `cognee.modules.graph.methods.get_formatted_graph_data(dataset_id, user)`
+  (use this for `graph()` in M5).
+- `Verdict.precedent_id` = the precedent created when a human signed this decision off (null otherwise).
+  Precedents that *cleared* a decision are in `evidence` (type `precedent`).
+- `Metrics.auto_cleared_pct` is 0–100.
