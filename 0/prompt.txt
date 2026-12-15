@@ -1,0 +1,5 @@
+now give bg colors to tabs and site not plane white
+
+---
+
+also how does opening a new session works here?
