@@ -373,6 +373,20 @@
   .stage{background:#FFFFFF;border-color:var(--rule)}
   .flow{background:repeating-linear-gradient(90deg,var(--navy) 0 6px,transparent 6px 10px)}
   .err{background:var(--bad-t);border-color:#EFC2BD;color:#9B2F27}
+  /* never wider than the window: a 1fr column grows with long unbreakable text, minmax(0,1fr) does not */
+  .app{grid-template-columns:250px minmax(0,1fr)}
+  @media (max-width:760px){.app{grid-template-columns:minmax(0,1fr)}}
+  html,body{overflow-x:hidden}
+  main,.panel,.err{min-width:0;overflow-wrap:anywhere}
+  /* swipe card: fixed height, so long reasons and evidence are clamped and scroll inside the card */
+  .deck{height:340px}
+  .card{overflow:hidden}
+  .card .d{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;flex:none}
+  .card .why{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;flex:none}
+  .card .body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin-bottom:4px}
+  .card .ev li{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:4px 0}
+  .card .foot{flex:none}
+  .card .d code,.item .d code{font-size:.85em;padding:0 5px}
 </style>
 </head>
 <body>
@@ -446,6 +460,8 @@ const S = {prs:[], cur:null, memory:true, mode:"swipe", verdicts:{}, signers:{},
            blocked: JSON.parse(localStorage.getItem("signoff.blocked") || "{}")};
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// Escaped first, then `backtick spans` become <code>: only text that already passed through esc() is wrapped.
+const escCode = v => esc(v).replace(/`([^`]+)`/g, "<code>$1</code>");
 const timeStr = iso => { const d = iso ? new Date(iso) : new Date(); return isNaN(d) ? esc(iso) : d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}); };
 const reviewer = () => $("#rev").value.trim();
 const pr = () => S.prs.find(p => p.pr_id === S.cur);
@@ -585,7 +601,7 @@ function swipeHtml(ds){
     return `<div class="card ${i===0?'top':'back'+i}" style="--c:${color};--kt:${tint};z-index:${10-i}" data-id="${esc(x.id)}" ${i===0?'tabindex="0" aria-label="'+esc(x.decision)+'. Swipe right to sign off, left to block."':''}>
       ${i===0?'<span class="stamp yes">Signed</span><span class="stamp no">Blocked</span>':''}
       <span class="head"><span class="kind">${conflict?'Conflicts with team memory':'New decision'}</span><span class="id">${esc(x.id)}</span></span>
-      <span class="d">${esc(x.decision)}</span>
+      <span class="d">${escCode(x.decision)}</span>
       <span class="why">${why(x)}</span>
       <div class="body">${body}</div>
       <span class="foot"><code title="${files(x)}">${files(x)}</code><span class="count">${queue.indexOf(x)+1} of ${queue.length}</span></span>
@@ -697,7 +713,7 @@ function render(){
   bars[0].style.flex=conflict+bl; bars[1].style.flex=nw; bars[2].style.flex=cleared+sg;
   $("#legend").textContent = `${conflict} conflict · ${nw} new · ${cleared} cleared${sg?` · ${sg} signed`:''}${bl?` · ${bl} blocked`:''}${S.memory?'':' · memory off'}`;
 
-  const item = (x,body,color) => `<div class="item" style="--c:${color}"><div class="top"><span class="d">${esc(x.decision)}</span><code>${files(x)}</code></div>${body}</div>`;
+  const item = (x,body,color) => `<div class="item" style="--c:${color}"><div class="top"><span class="d">${escCode(x.decision)}</span><code>${files(x)}</code></div>${body}</div>`;
   let h = "";
   const conf = ds.filter(x=>x.vv==="conflict");
   if(conf.length) h += `<div class="group"><h2>Conflicts <span class="n">${conf.length}</span></h2>` + conf.map(x=>item(x,
@@ -711,10 +727,10 @@ function render(){
   const cl = ds.filter(x=>x.vv==="cleared");
   const anyHuman = cl.some(x=>byFor(x).human);
   if(cl.length) h += `<details class="cleared" ${anyHuman?'open':''}><summary>Cleared by precedent <span class="n" style="font-weight:400;color:var(--muted)">${cl.length}</span></summary>` +
-    cl.map(x=>{const b=byFor(x);return `<div class="item quiet" style="--c:${b.human?'var(--sig)':'var(--ok)'}"><div class="top"><span class="d">${esc(x.decision)}</span><span class="by ${b.human?'human':''}">${esc(b.txt)}</span></div></div>`}).join("") + `</details>`;
+    cl.map(x=>{const b=byFor(x);return `<div class="item quiet" style="--c:${b.human?'var(--sig)':'var(--ok)'}"><div class="top"><span class="d">${escCode(x.decision)}</span><span class="by ${b.human?'human':''}">${esc(b.txt)}</span></div></div>`}).join("") + `</details>`;
   const bls = ds.filter(x=>x.vv==="blocked");
   if(bls.length) h += `<div class="group" style="margin-top:22px"><h2>Blocked <span class="n">${bls.length}</span></h2>` +
-    bls.map(x=>`<div class="item quiet" style="--c:var(--bad)"><div class="top"><span class="d">${esc(x.decision)}</span><span class="blocked-line">Blocked by ${esc(S.blocked[x.id].who)}, ${timeStr(S.blocked[x.id].at)} <button class="btn" style="padding:0 8px;margin-left:6px" data-unblock="${esc(x.id)}">Undo</button></span></div></div>`).join("") + `</div>`;
+    bls.map(x=>`<div class="item quiet" style="--c:var(--bad)"><div class="top"><span class="d">${escCode(x.decision)}</span><span class="blocked-line">Blocked by ${esc(S.blocked[x.id].who)}, ${timeStr(S.blocked[x.id].at)} <button class="btn" style="padding:0 8px;margin-left:6px" data-unblock="${esc(x.id)}">Undo</button></span></div></div>`).join("") + `</div>`;
   const modes = `<div class="modes" role="group" aria-label="Review mode"><button data-mode="swipe" aria-pressed="${S.mode==='swipe'}">Swipe</button><button data-mode="list" aria-pressed="${S.mode==='list'}">List</button></div>`;
   $("#review").innerHTML = modes + (S.mode==="swipe" ? swipeHtml(ds) : h);
   if(S.mode==="swipe") bindDeck();
