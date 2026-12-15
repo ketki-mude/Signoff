@@ -140,3 +140,41 @@ def test_checkpoint_excerpt_is_loaded_with_its_id():
 def test_checkpoints_can_never_clear_or_block():
     from signoff.verdicts import CONTRADICTS, SUPPORTS
     assert "checkpoint" not in SUPPORTS | CONTRADICTS
+
+
+
+def test_cognee_calls_share_one_event_loop_across_threads():
+    """Regression: the web server calls Cognee from many threads; loop-bound objects must keep working."""
+    import asyncio
+    import threading
+
+    from signoff import memory
+
+    state = {}
+
+    async def first():
+        state["sem"] = asyncio.Semaphore(1)  # bound to the loop it is first used on, like Cognee's
+        async with state["sem"]:
+            return asyncio.get_running_loop()
+
+    async def again():
+        async with state["sem"]:
+            return asyncio.get_running_loop()
+
+    loops = [memory._run(first(), "recall")]
+    worker = threading.Thread(target=lambda: loops.append(memory._run(again(), "recall")))
+    worker.start()
+    worker.join(10)
+    loops.append(memory._run(again(), "recall"))
+    assert len(loops) == 3 and loops[0] is loops[1] is loops[2]
+
+
+def test_cognee_errors_stay_readable():
+    from signoff import memory
+    from signoff.models import SignoffError
+
+    async def boom():
+        raise RuntimeError("database is locked\nstack line")
+
+    with pytest.raises(SignoffError, match=r"Cognee recall failed \(RuntimeError\)\. database is locked$"):
+        memory._run(boom(), "recall")

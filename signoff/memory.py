@@ -9,6 +9,8 @@ Storage lives in .cache/cognee/ (see signoff/config.py), so memory survives rest
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import threading
 import re
 from pathlib import Path
 
@@ -165,9 +167,35 @@ def _require_key() -> None:
         raise SignoffError("LLM_API_KEY is empty. Add your key to .env (see .env.example).")
 
 
+COGNEE_TIMEOUT_SECONDS = 600  # a full load takes ~90 s, a sign-off's improve() ~50 s
+_loop: asyncio.AbstractEventLoop | None = None
+_loop_lock = threading.Lock()
+
+
+def _cognee_loop() -> asyncio.AbstractEventLoop:
+    """One event loop for every Cognee call in this process, running in a background thread.
+
+    Cognee keeps asyncio objects (locks, semaphores, DB engines) that are bound to the loop they were
+    first used on. asyncio.run() starts a new loop per call, which works once per CLI process but fails
+    on the second call in a long-running server ("... is bound to a different event loop").
+    """
+    global _loop
+    with _loop_lock:
+        if _loop is None or _loop.is_closed():
+            loop = asyncio.new_event_loop()
+            threading.Thread(target=loop.run_forever, name="cognee-loop", daemon=True).start()
+            _loop = loop
+        return _loop
+
+
 def _run(coro, action: str):
     try:
-        return asyncio.run(coro)
+        future = asyncio.run_coroutine_threadsafe(coro, _cognee_loop())
+        try:
+            return future.result(timeout=COGNEE_TIMEOUT_SECONDS)
+        except concurrent.futures.TimeoutError:
+            future.cancel()
+            raise SignoffError(f"Cognee {action} took longer than {COGNEE_TIMEOUT_SECONDS} s.") from None
     except SignoffError:
         raise
     except Exception as exc:  # any Cognee/LLM failure becomes a readable error

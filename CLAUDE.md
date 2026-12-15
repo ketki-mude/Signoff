@@ -106,6 +106,8 @@ All config from .env (gitignored). Provide .env.example with names only.
 - `signoff/config.py` must run before `import cognee`: it drops empty `.env` values (cognee would treat
   `LLM_MODEL=` as an empty model), stores Cognee data in `.cache/cognee/`, and points `COGNEE_ENV_FILE` at
   an empty file so cognee doesn't re-load `.env`. Cognee reuses `LLM_API_KEY` for embeddings.
+- All Cognee coroutines run on one persistent event loop in a daemon thread (`memory._cognee_loop`); never
+  `asyncio.run` per call: Cognee's locks bind to the first loop, so a long-running server failed on its 2nd call.
 - Cognee is used locally as a library: no Cognee account or login. Session memory is off (`CACHING=false`).
 - Each dataset is its own graph, and Cognee answers per dataset. `memory.recall()` merges CHUNKS results
   across datasets and ranks them by vector distance (lower is closer). `memory.answer()` asks only the
