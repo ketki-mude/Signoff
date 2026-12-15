@@ -1,0 +1,13 @@
+use snyk to scan security issues
+
+---
+
+what things are done as part of our plan then what is remaining give me list
+
+---
+
+is it done my project?
+
+---
+
+do remianing one , complete it then my teameat will do synk with ui
