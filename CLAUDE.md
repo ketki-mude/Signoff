@@ -126,6 +126,10 @@ All config from .env (gitignored). Provide .env.example with names only.
   (`memory.stored_items`), so the audit trail lives in Cognee, not in a local file. ~50 s per sign-off.
 - A precedent approves a pattern: the verdict prompt says the same choice on another endpoint/entity is
   covered, a different choice in the same area is not. Verified both ways on D5/D6.
+- Self-knowledge (stretch): `data/checkpoints/checkpoint_<id>.md` holds an excerpt of our decision checkpoint
+  01M9XX43SSQ739476V48656JWB (ID on the first line), loaded with `python -m signoff.cli load --dataset checkpoints`
+  (reloads one dataset, keeps sign-offs). Excerpts are hand-written from `entire checkpoint explain` (default view,
+  checked for secrets); never copy from `--full`, which still holds a pasted key. Checkpoints can never clear or block.
 - Graph per dataset can be read with `cognee.modules.graph.methods.get_formatted_graph_data(dataset_id, user)`
   (use this for `graph()` in M5).
 - `Verdict.precedent_id` = the precedent created when a human signed this decision off (null otherwise).

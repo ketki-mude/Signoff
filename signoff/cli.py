@@ -17,9 +17,13 @@ import sys
 from signoff.models import SignoffError
 
 
-def _load(_: argparse.Namespace) -> None:
+def _load(args: argparse.Namespace) -> None:
     from signoff import memory
 
+    if args.dataset:
+        print(f"  {args.dataset:<12} {memory.load_dataset(args.dataset)} item(s)")
+        print("Loaded into Cognee. Other datasets and sign-offs were not touched.")
+        return
     counts = memory.load_all()
     for dataset, n in counts.items():
         print(f"  {dataset:<12} {n} item(s)")
@@ -100,7 +104,9 @@ def _graph(args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m signoff.cli", description="Signoff backend CLI")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("load", help="reset Cognee memory to the seed files in data/").set_defaults(func=_load)
+    ld = sub.add_parser("load", help="reset Cognee memory to the seed files in data/")
+    ld.add_argument("--dataset", help="reload only this dataset (e.g. checkpoints); sign-offs are kept")
+    ld.set_defaults(func=_load)
     ask = sub.add_parser("ask", help="ask a question answered from Cognee memory")
     ask.add_argument("question", nargs="+")
     ask.set_defaults(func=_ask)

@@ -30,9 +30,12 @@ def test_seed_ids_unique_and_items_complete():
         assert item.title and item.text, item.id
 
 
+VERDICT_DATASETS = ("incidents", "tickets", "standards", "signoffs")  # can clear or block a decision
+
+
 def test_related_links_point_at_seed_items():
     known = {i.id for i in all_seed_items()}
-    for item in all_seed_items():
+    for item in [i for d in VERDICT_DATASETS for i in seed_items(d)]:
         for ref in find_ids(", ".join(item.related)):
             assert ref in known, f"{item.id} links to unknown {ref}"
 
@@ -46,7 +49,8 @@ def test_conflict_evidence_links_incident_and_standard():
 
 def test_nothing_in_memory_covers_pagination_or_retries():
     # PR1-D5 (no pagination, LIMIT 1000) and PR1-D6 (retry 3 times) must start out "new".
-    for item in all_seed_items():
+    # Checkpoint excerpts may mention them: a checkpoint can never clear a decision (verdicts.SUPPORTS).
+    for item in [i for d in VERDICT_DATASETS for i in seed_items(d)]:
         blob = f"{item.title} {item.text} {' '.join(item.related)}".lower()
         for word in ("paginat", "limit 1000", "retry", "retries"):
             assert word not in blob, f"{item.id} mentions {word!r}"
@@ -125,3 +129,14 @@ def test_rank_results_merges_datasets_by_distance():
     ]
     ranked = rank_results(results, top_k=2)
     assert [(i.id, i.score) for i in ranked] == [("INC-104", 0.61), ("STD-2", 0.70)]
+
+
+def test_checkpoint_excerpt_is_loaded_with_its_id():
+    [cp] = seed_items("checkpoints")
+    assert cp.id == "01M9XX43SSQ739476V48656JWB" and cp.type == "checkpoint"
+    assert cp.title.startswith("Entire checkpoint 01M9XX43SSQ739476V48656JWB")
+
+
+def test_checkpoints_can_never_clear_or_block():
+    from signoff.verdicts import CONTRADICTS, SUPPORTS
+    assert "checkpoint" not in SUPPORTS | CONTRADICTS

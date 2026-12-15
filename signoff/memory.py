@@ -91,7 +91,9 @@ def parse_markdown(text: str, kind: str, fallback_id: str = "") -> list[MemoryIt
     item_id = ids[0] if ids else fallback_id
     if not item_id:
         return []
-    first = next((ln.strip().lstrip("#").strip() for ln in stripped.splitlines() if ln.strip()), "")
+    lines = [ln.strip() for ln in stripped.splitlines() if ln.strip()]
+    heading = next((ln for ln in lines if ln.startswith("#")), lines[0])
+    first = heading.lstrip("#").strip()
     return [_finish({"id": item_id, "title": first, "lines": stripped.splitlines()}, kind)]
 
 
@@ -181,11 +183,11 @@ async def _existing_datasets(cognee) -> set[str]:
     return {d.name for d in await cognee.datasets.list_datasets()}
 
 
-async def _load_all() -> dict[str, int]:
+async def _load(datasets: list[str]) -> dict[str, int]:
     cognee = _cognee()
     existing = await _existing_datasets(cognee)
     counts: dict[str, int] = {}
-    for dataset in SOURCES:
+    for dataset in datasets:
         items = seed_items(dataset)
         if dataset in existing:
             await cognee.forget(dataset=dataset)
@@ -201,7 +203,15 @@ def load_all() -> dict[str, int]:
     This is the demo reset: precedents added by sign-offs since the last load are removed.
     """
     _require_key()
-    return _run(_load_all(), "load")
+    return _run(_load(list(SOURCES)), "load")
+
+
+def load_dataset(dataset: str) -> int:
+    """Reload one dataset from its seed files, leaving the others (and sign-offs) untouched."""
+    if dataset not in SOURCES:
+        raise SignoffError(f"Unknown dataset '{dataset}'.")
+    _require_key()
+    return _run(_load([dataset]), "load")[dataset]
 
 
 def rank_results(results, top_k: int) -> list[MemoryItem]:
