@@ -1,0 +1,1 @@
+can you make memory graph a 3d structure whre each starting egde from the main project block represent pr(change) and then rest graph follows.
