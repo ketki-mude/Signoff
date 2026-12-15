@@ -56,7 +56,8 @@ AuditRecord: {"pr_id": 1, "human_approved": [{"id","decision","reviewer","at","p
               "precedent_cleared": [{"id","decision","precedent_ids"}],
               "blocked": [{"id","decision","evidence_ids"}], "checkpoints": [], "generated_at": "..."}
 Graph:   {"nodes": [{"id","label","type"}], "edges": [{"source","target","label"}]}
-Metrics: {"reviews": [{"pr_id","at","decisions","cleared","conflict","new","human_seconds"}], "auto_cleared_pct": 0.0}
+Metrics: {"reviews": [{"pr_id","at","decisions","cleared","conflict","new","human_seconds","sample"}], "auto_cleared_pct": 0.0,
+         "weekly": [{"week","reviews","decisions","cleared","human_seconds","sample_reviews","auto_cleared_pct"}]}
 Answer:  {"answer": "...", "sources": [{"type","id"}]}
 ```
 
@@ -112,6 +113,11 @@ All config from .env (gitignored). Provide .env.example with names only.
 - Entire: `entire_io.explain()` runs `entire checkpoint explain --checkpoint <id> --full --no-pager`.
   `--json` exists but is metadata only (no transcript), so it's used only by `entire_io.metadata()`.
   Demo PRs name a fixture in `data/prs.json` (`"fixture"` field, not part of PRSummary) and never hit the CLI.
+- LLM providers (`signoff/llm.py`): AIsa first when `AISA_API_KEY` is set (`https://api.aisa.one/v1`, model
+  `AISA_MODEL` → `LLM_MODEL` → `gpt-6-luna`), then OpenAI with `LLM_API_KEY`. On 401/402/403/404 AIsa is skipped for
+  the rest of the process; on 408/429/5xx or network errors that call falls back. `llm.last_provider()` says who
+  answered; `review` prints it. Cognee stays on OpenAI (embeddings). Our AIsa account returned 402 "requires a paid
+  balance" for every model on 2026-12-15, so the demo currently runs on the OpenAI fallback until it is topped up.
 - LLM (`signoff/llm.py`): default model `gpt-6-luna` (same as Cognee's default, one key for both);
   temperature 0, dropped automatically if a model rejects it; JSON validated with pydantic, one retry.
 - `extract()` caches in `.cache/extract/<id>.json`, keyed by transcript SHA-256 + `EXTRACT_VERSION`
@@ -126,6 +132,11 @@ All config from .env (gitignored). Provide .env.example with names only.
   (`memory.stored_items`), so the audit trail lives in Cognee, not in a local file. ~50 s per sign-off.
 - A precedent approves a pattern: the verdict prompt says the same choice on another endpoint/entity is
   covered, a different choice in the same area is not. Verified both ways on D5/D6.
+- Entire search and why (`entire_io.search`, `entire_io.why`): `ask()` appends checkpoints found by
+  `entire search --json --compact --types checkpoints,commits -- <question>` to its sources (commit hits mapped to
+  checkpoints by trailer; best effort, [] when not logged in). `core.why("file:line")` runs `entire why --json`
+  (target validated to a file inside the repo; the raw `prompt` field is never passed on) and recalls Cognee memory
+  about that checkpoint. CLI: `python -m signoff.cli why signoff/verdicts.py:20`. Tests stub search in conftest.
 - Self-knowledge (stretch): `data/checkpoints/checkpoint_<id>.md` holds an excerpt of our decision checkpoint
   01M9XX43SSQ739476V48656JWB (ID on the first line), loaded with `python -m signoff.cli load --dataset checkpoints`
   (reloads one dataset, keeps sign-offs). Excerpts are hand-written from `entire checkpoint explain` (default view,
@@ -149,4 +160,8 @@ All config from .env (gitignored). Provide .env.example with names only.
   Bearer key + `X-Workspace-Id`; database `signoff`, table `public.reviews`, CSV `append` load; read back with
   `POST /v1/query`) and are mirrored in `.cache/metrics.sqlite3`. If Hotdata fails, rows stay unsynced locally and
   are pushed on the next write; `metrics()` reads Hotdata, else SQLite. `human_seconds` is an estimate: 120 s per
-  decision that is not cleared. `python -m signoff.cli metrics [--reset]`. Never read when judging.
+  decision that is not cleared. `python -m signoff.cli metrics [--reset] [--load-sample]`. Never read when judging.
+- Contract addition (additive, defaults keep the mock valid): `Review.sample` (bool) and `Metrics.weekly`. The weekly
+  trend is aggregated by the store: Hotdata SQL (`date_trunc('week', …)`, weeks start Monday) or SQLite offline.
+  `data/sample_reviews.csv` is synthetic history (24 reviews, 6 weeks before the demo week, PR ids 101–124,
+  auto-cleared share rising 21% → 85%), loaded only on request with `sample=1` so it never passes as a live review.

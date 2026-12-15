@@ -138,11 +138,23 @@ class Review(BaseModel):
     conflict: int
     new: int
     human_seconds: int
+    sample: bool = False  # True for synthetic history from data/sample_reviews.csv, never a live review
+
+
+class Week(BaseModel):
+    week: str  # Monday of the week, YYYY-MM-DD
+    reviews: int
+    decisions: int
+    cleared: int
+    human_seconds: int
+    sample_reviews: int = 0
+    auto_cleared_pct: float = 0.0  # 0-100
 
 
 class Metrics(BaseModel):
     reviews: list[Review] = Field(default_factory=list)
     auto_cleared_pct: float = 0.0  # 0-100: cleared decisions / all decisions across reviews
+    weekly: list[Week] = Field(default_factory=list)  # aggregated by the store (Hotdata SQL or SQLite)
 
 
 class Source(BaseModel):

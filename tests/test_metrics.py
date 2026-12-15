@@ -1,10 +1,13 @@
 """metrics(): review rows in Hotdata with a SQLite mirror. Hotdata is faked; no network."""
 
 import json
+import sqlite3
+from datetime import date, timedelta
+import pytest
 import requests
 
 from signoff import core, metrics
-from signoff.models import Decision, Review, Verdict
+from signoff.models import Decision, Review, SignoffError, Verdict
 
 PR1_CHECKPOINT = "01K9Q3V7M2X8T4R6N0B5C1D2E3"
 
@@ -76,6 +79,16 @@ class FakeHotdata:
         if path == "/query":
             assert kwargs["json"]["database_id"] == "db1"
             rows = [[int(r[0]), r[1], *map(int, r[2:])] for r in self.rows]
+            if "date_trunc('week'" in kwargs["json"]["sql"]:  # the weekly trend, aggregated in Hotdata
+                weeks = {}
+                for r in rows:
+                    day = date.fromisoformat(r[1][:10])
+                    week = weeks.setdefault((day - timedelta(days=day.weekday())).isoformat() + "T00:00:00",
+                                            [0, 0, 0, 0, 0])
+                    for i, v in enumerate((1, r[2], r[3], r[6], r[7])):
+                        week[i] += v
+                return self.reply({"columns": list(metrics.WEEK_COLUMNS),
+                                   "rows": [[k, *v] for k, v in sorted(weeks.items())]})
             return self.reply({"columns": list(metrics.COLUMNS), "rows": rows})
         raise AssertionError(path)
 
@@ -100,6 +113,7 @@ def test_reviews_are_appended_to_hotdata_and_read_back(monkeypatch):
     assert metrics.record(review()) == "hotdata"
     m, source = metrics.load()
     assert source == "hotdata" and m.reviews == [review()]
+    assert [(w.week, w.reviews, w.auto_cleared_pct) for w in m.weekly] == [("2026-12-14", 1, 50.0)]
 
 
 def test_hotdata_outage_falls_back_to_sqlite_and_syncs_later(monkeypatch):
@@ -143,3 +157,42 @@ def test_metrics_are_never_read_when_judging(monkeypatch):
     monkeypatch.setattr(core.llm, "chat_json", lambda s, u, schema: schema(reason="r", verdict="new", evidence_ids=[]))
     [v] = core._verdicts([Decision(**PR1[4].model_dump())])
     assert v.verdict == "new"
+
+
+def test_weekly_trend_groups_by_monday_in_sqlite():
+    metrics.record(review(pr_id=1, at="2026-12-14T10:00:00Z"))   # Monday
+    metrics.record(review(pr_id=2, at="2026-12-20T10:00:00Z", cleared=6, conflict=0, new=0))  # Sunday
+    metrics.record(review(pr_id=3, at="2026-12-21T10:00:00Z", decisions=4, cleared=1, conflict=0, new=3))
+    weekly = metrics.load()[0].weekly
+    assert [(w.week, w.reviews, w.decisions, w.cleared, w.auto_cleared_pct) for w in weekly] == [
+        ("2026-12-14", 2, 12, 9, 75.0), ("2026-12-21", 1, 4, 1, 25.0)]
+
+
+def test_sample_history_is_flagged_and_loads_once(monkeypatch):
+    count, store = metrics.load_sample()
+    assert count == 24 and store == "sqlite"
+    metrics.record(review(pr_id=1, at="2026-12-15T22:00:00Z"))
+    m = metrics.load()[0]
+    assert sum(r.sample for r in m.reviews) == 24 and not m.reviews[-1].sample
+    assert len(m.weekly) == 7 and m.weekly[0].sample_reviews == 4 and m.weekly[-1].sample_reviews == 0
+    assert m.weekly[0].auto_cleared_pct < m.weekly[5].auto_cleared_pct  # precedent builds up
+    with pytest.raises(SignoffError, match="already loaded"):
+        metrics.load_sample()
+
+
+def test_sample_flag_reaches_hotdata(monkeypatch):
+    fake = use_hotdata(monkeypatch)
+    assert metrics.load_sample()[1] == "hotdata"
+    assert len(fake.rows) == 24 and all(row[-1] == "1" for row in fake.rows)
+    m, source = metrics.load()
+    assert source == "hotdata" and all(r.sample for r in m.reviews) and len(m.weekly) == 6
+
+
+def test_old_local_mirror_gains_the_sample_column():
+    metrics.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(metrics.DB_PATH) as conn:
+        conn.execute("CREATE TABLE reviews (pr_id INTEGER, at TEXT, decisions INTEGER, cleared INTEGER, "
+                     "conflict INTEGER, new INTEGER, human_seconds INTEGER, synced INTEGER DEFAULT 0)")
+        conn.execute("INSERT INTO reviews VALUES (1, '2026-12-15T22:00:00Z', 6, 5, 1, 0, 120, 1)")
+    [r] = metrics.load()[0].reviews
+    assert r.cleared == 5 and r.sample is False

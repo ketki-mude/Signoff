@@ -27,7 +27,10 @@ def env(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "test-key")
     monkeypatch.delenv("LLM_BASE_URL", raising=False)
     monkeypatch.delenv("LLM_MODEL", raising=False)
-    monkeypatch.setattr(llm, "_temperature_supported", True)
+    for name in ("AISA_API_KEY", "AISA_MODEL", "AISA_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(llm, "_no_temperature", set())
+    monkeypatch.setattr(llm, "_skipped", {})
 
 
 def fake_post(monkeypatch, responses):
@@ -85,6 +88,7 @@ def test_http_error_is_readable_and_hides_key(env, monkeypatch):
 def test_missing_key(monkeypatch):
     monkeypatch.setattr(llm, "setup_env", lambda: None)
     monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("AISA_API_KEY", raising=False)
     with pytest.raises(SignoffError, match="LLM_API_KEY"):
         llm.chat_json("sys", "user", Reply)
 
@@ -100,3 +104,52 @@ def test_strips_litellm_provider_prefix(env, monkeypatch):
     calls = fake_post(monkeypatch, [FakeResponse(content='{"answer": "ok"}')])
     llm.chat_json("sys", "user", Reply)
     assert calls[0]["payload"]["model"] == "gpt-test"
+
+
+# --- AIsa gateway first, OpenAI fallback ------------------------------------------
+
+def test_aisa_is_used_first_when_configured(env, monkeypatch):
+    monkeypatch.setenv("AISA_API_KEY", "aisa-key")
+    calls = fake_post(monkeypatch, [FakeResponse(content='{"answer": "ok"}')])
+    assert llm.chat_json("sys", "user", Reply).answer == "ok"
+    assert calls[0]["url"] == "https://api.aisa.one/v1/chat/completions"
+    assert calls[0]["headers"]["Authorization"] == "Bearer aisa-key"
+    assert calls[0]["payload"]["model"] == llm.DEFAULT_MODEL
+    assert llm.last_provider() == ("AIsa (gpt-6-luna)", "")
+
+
+def test_aisa_without_balance_falls_back_to_openai_and_is_skipped_after(env, monkeypatch):
+    monkeypatch.setenv("AISA_API_KEY", "aisa-key")
+    calls = fake_post(monkeypatch, [
+        FakeResponse(402, error="model gpt-6-luna requires a paid balance"),
+        FakeResponse(content='{"answer": "from openai"}'),
+        FakeResponse(content='{"answer": "again"}'),
+    ])
+    assert llm.chat_json("sys", "user", Reply).answer == "from openai"
+    assert [c["url"].split("/")[2] for c in calls] == ["api.aisa.one", "api.openai.com"]
+    provider, note = llm.last_provider()
+    assert provider.startswith("OpenAI") and "AIsa" in note and "402" in note
+    assert llm.chat_json("sys", "user", Reply).answer == "again"
+    assert len(calls) == 3  # AIsa is not asked again in this process
+
+
+def test_aisa_rate_limit_falls_back_but_aisa_is_tried_next_time(env, monkeypatch):
+    monkeypatch.setenv("AISA_API_KEY", "aisa-key")
+    monkeypatch.setenv("AISA_MODEL", "gpt-6-sol")
+    calls = fake_post(monkeypatch, [
+        FakeResponse(429, error="model_success_rate_limit_exceeded"),
+        FakeResponse(content='{"answer": "fallback"}'),
+        FakeResponse(content='{"answer": "aisa"}'),
+    ])
+    assert llm.chat_json("sys", "user", Reply).answer == "fallback"
+    assert calls[0]["payload"]["model"] == "gpt-6-sol"
+    assert llm.chat_json("sys", "user", Reply).answer == "aisa"
+    assert calls[2]["url"].startswith("https://api.aisa.one/")
+
+
+def test_aisa_alone_reports_its_error(env, monkeypatch):
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.setenv("AISA_API_KEY", "aisa-key")
+    fake_post(monkeypatch, [FakeResponse(402, error="requires a paid balance")])
+    with pytest.raises(SignoffError, match="AIsa: HTTP 402"):
+        llm.chat_json("sys", "user", Reply)

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 300" width="1600" height="300" role="img" aria-labelledby="bt">
+  <title id="bt">Signoff: review the decisions in an AI-written PR, not the diff</title>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  </style>
+  <rect x="0" y="0" width="1600" height="300" rx="30" fill="#EEF2FB"/>
+  <text x="60" y="118" font-size="72" font-weight="700" fill="#1F2A7A">Signoff</text>
+  <text x="60" y="172" font-size="28" fill="#1F2A7A">Review the decisions in an AI-written PR, not the diff.</text>
+  <rect x="60" y="206" width="470" height="44" rx="22" fill="#F2C85B"/>
+  <text x="295" y="235" font-size="18" font-weight="700" fill="#1F2A7A" text-anchor="middle">Track 4 · AI Code Review and Governance</text>
+  <rect x="548" y="206" width="330" height="44" rx="22" fill="#283A97"/>
+  <text x="713" y="235" font-size="18" font-weight="700" fill="#FFFFFF" text-anchor="middle">Agentic AI Hackathon 2.0</text>
+
+  <g transform="translate(1010 50)">
+    <rect x="0" y="0" width="530" height="200" rx="22" fill="#283A97"/>
+    <text x="30" y="52" font-size="18" fill="#DCE3FA">PR #1 · 612 lines · 6 decisions</text>
+    <rect x="30" y="72" width="140" height="40" rx="12" fill="#F2C85B"/>
+    <text x="100" y="99" font-size="17" font-weight="700" fill="#1F2A7A" text-anchor="middle">3 cleared</text>
+    <rect x="185" y="72" width="140" height="40" rx="12" fill="#F2C85B"/>
+    <text x="255" y="99" font-size="17" font-weight="700" fill="#1F2A7A" text-anchor="middle">1 conflict</text>
+    <rect x="340" y="72" width="160" height="40" rx="12" fill="#FFFFFF"/>
+    <text x="420" y="99" font-size="17" font-weight="700" fill="#1F2A7A" text-anchor="middle">2 new → a person</text>
+    <text x="30" y="150" font-size="18" fill="#FFFFFF" font-weight="700">PR #2 after that sign-off: 4 of 4 cleared</text>
+    <text x="30" y="178" font-size="16" fill="#DCE3FA">same patterns, no human time</text>
+  </g>
+</svg>

@@ -36,7 +36,23 @@ def _ask(args: argparse.Namespace) -> None:
     question = " ".join(args.question)
     result = core.ask(question)
     print(f"Q: {question}\n\n{result.answer}\n")
-    print("Sources (from Cognee): " + (", ".join(f"{s.id} [{s.type}]" for s in result.sources) or "none"))
+    print("Sources (Cognee recall + Entire search): "
+          + (", ".join(f"{s.id} [{s.type}]" for s in result.sources) or "none"))
+
+
+def _why(args: argparse.Namespace) -> None:
+    from signoff import core
+
+    info = core.why(args.target)
+    print(f"{info['file']}:{info.get('line_number')}  {str(info.get('content') or '').strip()[:100]}\n")
+    if not info.get("checkpoint_id"):
+        print(f"No Entire checkpoint behind this line (status: {info.get('status') or 'unknown'}).")
+        return
+    print(f"Commit      {info.get('short_commit_sha')}  {info.get('commit_subject') or ''}")
+    print(f"Checkpoint  {info['checkpoint_id']}  ({info.get('agent')}, {info.get('model')}, {info.get('author_time')})")
+    print("Team memory (live Cognee recall):")
+    for m in info["memory"]:
+        print(f"  {m['id']:<28} [{m['type']}] {m['title'][:70]}")
 
 
 def _extract(args: argparse.Namespace) -> None:
@@ -70,6 +86,12 @@ def _review(args: argparse.Namespace) -> None:
     counts = {k: sum(1 for v in results if v.verdict == k) for k in ("cleared", "conflict", "new")}
     print(f"\n{counts['cleared']} cleared, {counts['conflict']} conflict, {counts['new']} new: "
           f"a human signs off {counts['new']} of {len(results)} decisions.")
+    if not args.no_memory:
+        from signoff import llm
+
+        provider, note = llm.last_provider()
+        if provider:
+            print(f"Verdicts by {provider}" + (f"; {note}" if note else "") + ".")
 
 
 def _signoff(args: argparse.Namespace) -> None:
@@ -109,13 +131,27 @@ def _metrics(args: argparse.Namespace) -> None:
         metrics.reset()
         print("Review metrics cleared (local mirror and Hotdata).")
         return
+    if args.load_sample:
+        count, store = metrics.load_sample()
+        print(f"Loaded {count} sample reviews (synthetic history, flagged sample=1) into {store}.\n")
     m, source = metrics.load()
-    print(f"Review metrics from {source}. Numbers only; never used to decide verdicts.\n")
-    print(f"{'PR':<4} {'AT':<21} {'DECISIONS':>9} {'CLEARED':>8} {'CONFLICT':>9} {'NEW':>4} {'HUMAN_S':>8}")
-    for r in m.reviews:
-        print(f"{r.pr_id:<4} {r.at:<21} {r.decisions:>9} {r.cleared:>8} {r.conflict:>9} {r.new:>4} {r.human_seconds:>8}")
-    print(f"\n{len(m.reviews)} reviews, {m.auto_cleared_pct}% of decisions cleared without a human. "
-          f"Human time is an estimate ({metrics.HUMAN_SECONDS_PER_DECISION} s per decision not cleared).")
+    samples = sum(r.sample for r in m.reviews)
+    print(f"Review metrics from {source}. Numbers only; never used to decide verdicts.")
+    print(f"Weekly trend, aggregated by {'Hotdata SQL' if source == 'hotdata' else 'SQLite'}:\n")
+    print(f"{'WEEK OF':<11} {'REVIEWS':>7} {'DECISIONS':>9} {'CLEARED':>8} {'AUTO %':>7} {'HUMAN MIN':>9}  NOTE")
+    for w in m.weekly:
+        note = "sample" if w.sample_reviews == w.reviews else ("live" if not w.sample_reviews else "mixed")
+        bar = "#" * round(w.auto_cleared_pct / 5)
+        print(f"{w.week:<11} {w.reviews:>7} {w.decisions:>9} {w.cleared:>8} {w.auto_cleared_pct:>6.1f}% "
+              f"{w.human_seconds / 60:>9.0f}  {note:<6} {bar}")
+    live = [r for r in m.reviews if not r.sample]
+    if live:
+        print(f"\nLive reviews:\n{'PR':<4} {'AT':<21} {'DECISIONS':>9} {'CLEARED':>8} {'CONFLICT':>9} {'NEW':>4} {'HUMAN_S':>8}")
+        for r in live:
+            print(f"{r.pr_id:<4} {r.at:<21} {r.decisions:>9} {r.cleared:>8} {r.conflict:>9} {r.new:>4} {r.human_seconds:>8}")
+    print(f"\n{len(m.reviews)} reviews ({samples} sample, {len(live)} live), {m.auto_cleared_pct}% of decisions "
+          f"cleared without a human.\nHuman time is an estimate ({metrics.HUMAN_SECONDS_PER_DECISION} s per "
+          f"decision not cleared).")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -153,8 +189,13 @@ def main(argv: list[str] | None = None) -> int:
     gr = sub.add_parser("graph", help="decision -> evidence -> related items")
     gr.add_argument("--decision", required=True)
     gr.set_defaults(func=_graph)
+    wh = sub.add_parser("why", help="why a line exists: Entire checkpoint behind it + Cognee memory about it")
+    wh.add_argument("target", help="file:line in this repo, e.g. signoff/verdicts.py:20")
+    wh.set_defaults(func=_why)
     me = sub.add_parser("metrics", help="logged reviews and the share cleared without a human (Hotdata)")
     me.add_argument("--reset", action="store_true", help="clear the review log (demo reset)")
+    me.add_argument("--load-sample", action="store_true",
+                    help="add 6 weeks of synthetic review history (data/sample_reviews.csv, flagged sample)")
     me.set_defaults(func=_metrics)
 
     args = parser.parse_args(argv)
