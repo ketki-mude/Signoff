@@ -1,0 +1,11 @@
+what to do in synk
+
+---
+
+<task-notification>
+<task-id>baemtdxfp</task-id>
+<tool-use-id>toolu_01HPddkGTqqQGSCh2KVH7sRo</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-ketkimude-Migration-Signoff/a097529e-bebd-4ddf-a883-2cb5e71652df/tasks/baemtdxfp.output</output-file>
+<status>completed</status>
+<summary>Background command "Fix excerpt title, reload, ask about own development" completed (exit code 0)</summary>
+</task-notification>
