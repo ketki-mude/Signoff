@@ -1,0 +1,11 @@
+I'm Person 2 (UI) on branch ui/frontend. Read CLAUDE.md. Build the frontend from the approved design preview at D:\signoff-preview\index.html: copy it into ui/, then turn it into the real app. Use a thin FastAPI server in ui/ that serves the page and exposes one endpoint per Contract function. It calls ui/mock_core.py by default (USE_MOCK=1) and signoff/core.py when USE_MOCK=0. Keep the "calm IDE" look and swipe review exactly as in the preview. Work milestone by milestone and commit after each one. I can only review visually, so after each milestone run it and give me a localhost link.
+
+---
+
+<task-notification>
+<task-id>b27zvw6fv</task-id>
+<tool-use-id>toolu_01ULsoMuoTrneKWD58ZzT7Pq</tool-use-id>
+<output-file>C:\Users\chinm\AppData\Local\Temp\claude\0f36ed142fbaaaaf\fb18beec-9044-4d58-9562-398c69c749ad\tasks\b27zvw6fv.output</output-file>
+<status>completed</status>
+<summary>Background command "uv venv --python 3.12 .venv 2&gt;&amp;1 | tail -2 &amp;&amp; uv pip install --python .venv/Scripts/python.exe fastapi uvicorn httpx -r requirements.txt 2&gt;&amp;1 | grep -iE "fastapi|uvicorn|starlette|httpx|error|Installed" " completed (exit code 0)</summary>
+</task-notification>
