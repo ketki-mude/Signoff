@@ -196,6 +196,11 @@
   .ask input{background:transparent;border:none;color:#EEF1FA;font-family:"JetBrains Mono",monospace;font-size:13.5px}
   .ask input:focus-visible{outline:none}
   .ask:focus-within{box-shadow:0 0 0 3px var(--sig-t)}
+  /* memory graph decision picker */
+  .pick{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+  .pick button{font-family:"JetBrains Mono",monospace;font-size:11.5px;color:var(--muted);background:var(--sheet);border:1px solid var(--rule);border-radius:999px;padding:2px 10px}
+  .pick button[aria-pressed=true]{color:var(--sig);border-color:#C9C9F5;background:var(--sig-t)}
+  .graph svg text{pointer-events:none}
   /* readable errors */
   .err{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;background:var(--bad-t);border:1px solid #F5C6D2;color:#9E3550;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px}
   .err[hidden]{display:none}
@@ -239,36 +244,14 @@
     <section class="panel" id="review"></section>
     <section class="panel" id="audit" hidden></section>
     <section class="panel" id="memory" hidden>
-      <p style="margin-top:0">Why <b>“Removed rate limiter on /login”</b> was blocked</p>
-      <div class="graph">
-        <svg viewBox="0 0 760 300" width="100%" role="img" aria-label="Decision PR1-D4 contradicts incident INC-104 and violates standard STD-2; INC-104 is linked to support ticket TCK-88">
-          <g font-family="IBM Plex Sans" font-size="13">
-            <line x1="210" y1="150" x2="440" y2="70" stroke="#E05D7B" stroke-width="2" stroke-dasharray="6 5"/>
-            <line x1="210" y1="150" x2="440" y2="230" stroke="#E05D7B" stroke-width="2" stroke-dasharray="6 5"/>
-            <line x1="610" y1="70" x2="680" y2="150" stroke="#3A9BD5" stroke-width="1.5"/>
-            <text x="290" y="96" fill="#C24764" font-family="JetBrains Mono" font-size="12">contradicts</text>
-            <text x="300" y="214" fill="#C24764" font-family="JetBrains Mono" font-size="12">violates</text>
-            <text x="652" y="100" fill="#20709F" font-family="JetBrains Mono" font-size="12">reported_in</text>
-            <rect x="40" y="122" width="170" height="56" rx="12" fill="#FDF1DD" stroke="#E09A2E"/>
-            <text x="56" y="146" font-weight="600" font-family="JetBrains Mono">PR1-D4</text><text x="56" y="164" fill="#6A7391">Removed rate limiter</text>
-            <rect x="440" y="42" width="170" height="56" rx="12" fill="#FCE9EE" stroke="#E05D7B"/>
-            <text x="456" y="66" font-weight="600" font-family="JetBrains Mono">INC-104</text><text x="456" y="84" fill="#6A7391">Login brute-force outage</text>
-            <rect x="440" y="202" width="170" height="56" rx="12" fill="#FCE9EE" stroke="#E05D7B"/>
-            <text x="456" y="226" font-weight="600" font-family="JetBrains Mono">STD-2</text><text x="456" y="244" fill="#6A7391">Auth must be rate-limited</text>
-            <rect x="640" y="150" width="112" height="56" rx="12" fill="#E3F1FA" stroke="#3A9BD5"/>
-            <text x="654" y="174" font-weight="600" font-family="JetBrains Mono">TCK-88</text><text x="654" y="192" fill="#6A7391">Support ticket</text>
-          </g>
-        </svg>
-      </div>
+      <p style="margin-top:0" id="graphtitle"></p>
+      <div class="pick" id="graphpick" role="group" aria-label="Decision"></div>
+      <div class="graph" id="graph"></div>
       <p class="legend">Every node is a record recalled from Cognee. Purple nodes are human sign-offs.</p>
     </section>
     <section class="panel" id="ask" hidden>
-      <div class="ask"><input value="Why does Signoff review decisions instead of diffs?" aria-label="Question"><button class="btn primary" id="askbtn">Ask</button></div>
-      <div class="answer" id="answer" hidden>
-        Early on we tried flagging risky diff lines, but a 600-line PR produced dozens of flags and reviewers ignored them.
-        Reading the coding agent's transcript showed each PR came down to about six real choices, so we switched to extracting decisions and checking those against memory.
-        <div><span class="chip">checkpoint 01K9X…</span><span class="chip">STD-4</span></div>
-      </div>
+      <form class="ask" id="askform"><input id="q" maxlength="500" value="Why does Signoff review decisions instead of diffs?" aria-label="Question"><button class="btn primary" id="askbtn">Ask</button></form>
+      <div class="answer" id="answer" hidden></div>
     </section>
 
     <p class="note" id="modenote"></p>
@@ -312,7 +295,7 @@ async function loadPR(){
     S.verdicts[p.pr_id] = await api("check", {decisions, memory:S.memory});
     await loadSigners(p.pr_id);
   } catch(e){ S.verdicts[p.pr_id] = S.verdicts[p.pr_id] || null; showError(e.message); }
-  S.loading = false; render(); loadMetrics();
+  S.loading = false; render(); loadMetrics(); refreshTab();
 }
 async function loadSigners(prId){
   const a = await api("audit/" + prId);
@@ -492,6 +475,136 @@ function render(){
   if(S.mode==="swipe") bindDeck();
 }
 
+/* ---- audit record ---- */
+let lastAudit = null;
+async function loadAudit(){
+  const p = pr(); if(!p) return;
+  $("#audit").innerHTML = `<div class="sheet"><p class="hint" style="text-align:left;margin:0">Building the audit record…</p></div>`;
+  try { lastAudit = await api("audit/" + p.pr_id); renderAudit(); }
+  catch(e){ $("#audit").innerHTML = ""; showError(e.message); }
+}
+function reviewerBlocks(){
+  const ids = new Set((S.verdicts[S.cur] || []).map(v => v.id));
+  return Object.entries(S.blocked).filter(([id]) => ids.has(id))
+    .map(([id, b]) => ({id, decision: findVerdict(id).decision, reviewer: b.who, at: b.at}));
+}
+function renderAudit(){
+  const a = lastAudit; if(!a || a.pr_id !== S.cur) return;
+  const row = (l, r) => `<tr><td>${l}</td><td>${r}</td></tr>`;
+  const none = msg => row(msg, "");
+  const mine = Object.fromEntries(reviewerBlocks().map(b => [b.id, b]));
+  const blocked = a.blocked.map(b => ({...b, by: mine[b.id]}));
+  Object.values(mine).forEach(m => { if(!blocked.some(b => b.id === m.id)) blocked.push({id:m.id, decision:m.decision, evidence_ids:[], by:m}); });
+  const ck = a.checkpoints.map(c => `<code>${esc(c)}</code>`).join(", ");
+  $("#audit").innerHTML = `<div class="sheet">
+    <h3>Signed by a human</h3><table>${a.human_approved.length ? a.human_approved.map(h => row(
+      `${esc(h.id)} ${esc(h.decision)}`, `<span style="color:var(--sig)">${esc(h.reviewer)}, ${timeStr(h.at)}</span> · ${esc(h.precedent_id)}`)).join("")
+      : none("No sign-offs yet. Sign off a new decision on the Review tab.")}</table>
+    <h3>Cleared by precedent</h3><table>${a.precedent_cleared.map(c => row(
+      `${esc(c.id)} ${esc(c.decision)}`, `<code>${c.precedent_ids.map(esc).join(", ")}</code>`)).join("") || none("None")}</table>
+    <h3>Blocked</h3><table>${blocked.map(b => row(`${esc(b.id)} ${esc(b.decision)}`,
+      (b.by ? `<span style="color:var(--bad)">${esc(b.by.reviewer)}, ${timeStr(b.by.at)}</span>` : `<span style="color:var(--bad)">Conflicts with memory</span>`) +
+      (b.evidence_ids.length ? ` · <code>${b.evidence_ids.map(esc).join(", ")}</code>` : ""))).join("") || none("None yet")}</table>
+    <p class="legend" style="margin-top:14px">Checkpoint ${ck || "–"} · generated ${timeStr(a.generated_at)}</p>
+    <div class="acts" style="margin-top:10px"><button class="btn" id="dl">Download JSON</button></div></div>`;
+}
+function downloadAudit(){
+  if(!lastAudit) return;
+  // The Contract record, plus blocks made in this browser (the Contract has no block call yet).
+  const out = {...lastAudit, reviewer_blocks: reviewerBlocks()};
+  const url = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], {type:"application/json"}));
+  const a = Object.assign(document.createElement("a"), {href:url, download:`signoff-audit-pr${lastAudit.pr_id}.json`});
+  document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 1000);
+}
+
+/* ---- memory graph ---- */
+const PAL = {
+  bad:{fill:"#FCE9EE", stroke:"#E05D7B", text:"#C24764"}, ok:{fill:"#E2F5EF", stroke:"#22A383", text:"#178568"},
+  sig:{fill:"#ECECFC", stroke:"#5B5BD6", text:"#4A4AC0"}, mem:{fill:"#E3F1FA", stroke:"#3A9BD5", text:"#20709F"},
+  new:{fill:"#FDF1DD", stroke:"#E09A2E", text:"#B87513"},
+};
+const BAD_EDGES = new Set(["contradicts","violates"]), OK_EDGES = new Set(["follows","cleared_by","supports"]);
+function focusDecision(){
+  const vs = S.verdicts[S.cur] || [];
+  if(S.focus && vs.some(v => v.id === S.focus)) return S.focus;
+  const pick = vs.find(v => state(v) === "conflict") || vs.find(v => state(v) === "blocked") || vs[0];
+  return pick && pick.id;
+}
+async function loadGraph(){
+  const id = focusDecision(); const x = id && findVerdict(id);
+  const vs = S.verdicts[S.cur] || [];
+  $("#graphpick").innerHTML = vs.map(v => `<button data-focus="${esc(v.id)}" aria-pressed="${v.id===id}" title="${esc(v.decision)}">${esc(v.id)}</button>`).join("");
+  if(!x){ $("#graphtitle").textContent = "No decisions loaded yet."; $("#graph").innerHTML = ""; return; }
+  const st = state(x);
+  const phrase = {conflict:"conflicts with team memory", blocked:"was blocked", cleared:"was cleared",
+                  signed:"became precedent", new:"has no precedent yet"}[st];
+  $("#graphtitle").innerHTML = `Why <b>“${esc(x.decision)}”</b> ${phrase}`;
+  $("#graph").innerHTML = `<p class="hint" style="text-align:left;margin:8px">Recalling from Cognee…</p>`;
+  try { drawGraph(await api("graph/" + encodeURIComponent(id)), id, st); }
+  catch(e){ $("#graph").innerHTML = ""; showError(e.message); }
+}
+function drawGraph(g, rootId, st){
+  // Columns by distance from the decision: decision | its evidence | records linked to that evidence.
+  const depth = {[rootId]: 0}, q = [rootId], adj = {};
+  g.edges.forEach(e => { (adj[e.source] ||= []).push(e.target); (adj[e.target] ||= []).push(e.source); });
+  while(q.length){ const n = q.shift(); (adj[n]||[]).forEach(m => { if(!(m in depth)){ depth[m] = depth[n]+1; q.push(m); } }); }
+  const nodes = g.nodes.filter(n => n.id in depth);
+  const cols = [0,1,2].map(d => nodes.filter(n => Math.min(depth[n.id],2) === d));
+  const W = 190, H = 56, X = [40, 430, 670], GAP = 84;
+  const height = Math.max(300, Math.max(...cols.map(c => c.length)) * GAP + 60);
+  const pos = {};
+  cols.forEach((c, d) => { const span = (c.length - 1) * Math.max(GAP, Math.min(160, (height - 120) / Math.max(1, c.length - 1)));
+    const step = c.length > 1 ? span / (c.length - 1) : 0, top = height/2 - span/2 - H/2;
+    c.forEach((n, i) => pos[n.id] = {x: X[d], y: top + i*step}); });
+  // second-level nodes sit right of their parent, nudged down so edges stay readable
+  cols[2].forEach(n => { const parent = (adj[n.id]||[]).find(m => depth[m] === 1); if(parent) pos[n.id].y = Math.min(height - H - 10, pos[parent].y + 108); });
+  const width = 880; // fixed, so every graph has the same scale
+  const edgeColor = e => BAD_EDGES.has(e.label) ? PAL.bad : OK_EDGES.has(e.label) ? PAL.ok : e.label === "became" ? PAL.sig : PAL.mem;
+  const nodeColor = n => {
+    if(n.id === rootId) return {conflict:PAL.new, new:PAL.new, blocked:PAL.bad, cleared:PAL.ok, signed:PAL.sig}[st];
+    if(n.type === "precedent") return /^P-\d+$/.test(n.id) ? PAL.sig : PAL.ok;
+    const into = g.edges.find(e => e.target === n.id && e.source === rootId);
+    if(into) return edgeColor(into);
+    return PAL.mem;
+  };
+  const clip = (t, n) => t.length > n ? t.slice(0, n-1) + "…" : t;
+  const lines = g.edges.filter(e => pos[e.source] && pos[e.target]).map(e => {
+    let a = pos[e.source], b = pos[e.target];
+    if(depth[e.source] > depth[e.target]) [a, b] = [b, a];
+    const x1 = a.x + W, y1 = a.y + H/2, x2 = b.x, y2 = b.y + H/2, c = edgeColor(e);
+    const dash = BAD_EDGES.has(e.label) ? ` stroke-dasharray="6 5"` : "";
+    const mx = (x1 + x2)/2, my = (y1 + y2)/2 - 8;
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c.stroke}" stroke-width="${dash?2:1.5}"${dash}/>` +
+      `<text x="${mx}" y="${my}" text-anchor="middle" fill="${c.text}" font-family="JetBrains Mono" font-size="12" paint-order="stroke" stroke="#fff" stroke-width="4">${esc(e.label)}</text>`;
+  }).join("");
+  const boxes = nodes.map(n => { const p = pos[n.id], c = nodeColor(n);
+    const label = n.type === "checkpoint" ? clip(n.id, 16) : n.id;
+    return `<g><title>${esc(n.id)}: ${esc(n.label)}</title><rect x="${p.x}" y="${p.y}" width="${W}" height="${H}" rx="12" fill="${c.fill}" stroke="${c.stroke}"/>` +
+      `<text x="${p.x+16}" y="${p.y+24}" font-weight="600" font-family="JetBrains Mono">${esc(label)}</text>` +
+      `<text x="${p.x+16}" y="${p.y+42}" fill="#6A7391">${esc(clip(n.label, 25))}</text></g>`; }).join("");
+  const desc = g.edges.map(e => `${e.source} ${e.label} ${e.target}`).join("; ");
+  $("#graph").innerHTML = `<svg viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${esc(desc)}"><g font-family="IBM Plex Sans" font-size="13">${lines}${boxes}</g></svg>`;
+}
+
+/* ---- ask ---- */
+async function ask(){
+  const q = $("#q").value.trim(); if(!q) return;
+  const box = $("#answer"); box.hidden = false;
+  box.innerHTML = `<span class="hint">Recalling from team memory…</span>`;
+  $("#askbtn").disabled = true;
+  try {
+    const a = await api("ask", {question:q});
+    const chip = s => `<span class="chip ${/^P-\d+$/.test(s.id)?'human':''}" title="${esc(s.type)} ${esc(s.id)}">${s.type==="checkpoint" ? "checkpoint " + esc(s.id.slice(0,5)) + "…" : esc(s.id)}</span>`;
+    box.innerHTML = `${esc(a.answer)}${a.sources.length ? `<div>${a.sources.map(chip).join("")}</div>` : ""}`;
+  } catch(e){ box.hidden = true; showError(e.message); }
+  $("#askbtn").disabled = false;
+}
+function refreshTab(){
+  const open = [...document.querySelectorAll(".panel")].find(p => !p.hidden);
+  if(open?.id === "audit") loadAudit();
+  if(open?.id === "memory") loadGraph();
+}
+
 function renderPRs(){
   $("#prlist").innerHTML = S.prs.map(p =>
     `<button class="pr" data-pr="${esc(p.pr_id)}" aria-current="${p.pr_id===S.cur}">#${esc(p.pr_id)} ${esc(p.title)}<span>${esc(p.lines_changed)} lines changed</span></button>`).join("");
@@ -499,6 +612,7 @@ function renderPRs(){
 function goto(name){
   document.querySelectorAll(".tab").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===name));
   document.querySelectorAll(".panel").forEach(p=>p.hidden=p.id!==name);
+  refreshTab();
 }
 
 document.addEventListener("click", async e=>{
@@ -516,14 +630,17 @@ document.addEventListener("click", async e=>{
   if(md){ S.mode = md.dataset.mode; render(); return; }
   const w = t("[data-why]");
   if(w){ S.focus = w.dataset.why; goto("memory"); return; }
+  const f = t("[data-focus]");
+  if(f){ S.focus = f.dataset.focus; loadGraph(); return; }
+  if(t("#dl")){ downloadAudit(); return; }
   if(t("#retry")){ loadPR(); return; }
   const p = t(".pr");
-  if(p){ S.cur = +p.dataset.pr; render(); loadPR(); return; }
+  if(p){ S.cur = +p.dataset.pr; S.focus = null; render(); loadPR(); return; }
   const tab = t(".tab, [data-goto]");
   if(tab){ goto(tab.dataset.tab||tab.dataset.goto); return; }
   if(e.target.id==="mem"){ S.memory=!S.memory; e.target.setAttribute("aria-checked",S.memory); S.verdicts = {}; loadPR(); return; }
-  if(e.target.id==="askbtn"){ $("#answer").hidden=false; }
 });
+$("#askform").addEventListener("submit", e => { e.preventDefault(); ask(); });
 document.addEventListener("keydown", e=>{
   if(S.mode!=="swipe" || $("#review").hidden || e.target.matches("input") || e.repeat) return;
   if(e.key==="ArrowRight"){ e.preventDefault(); swipeTop(1); }
