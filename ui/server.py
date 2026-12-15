@@ -88,7 +88,7 @@ class CheckBody(BaseModel):
 class SignOffBody(BaseModel):
     pr_id: int = Field(ge=1)
     decision_id: str = Field(pattern=r"^[A-Za-z0-9]{1,26}-D\d{1,3}$")
-    reviewer: str = Field(min_length=1, max_length=80)
+    reviewer: str = Field(min_length=1, max_length=60)
 
 
 class AskBody(BaseModel):

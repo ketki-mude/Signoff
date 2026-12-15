@@ -8,7 +8,10 @@ Cognee memory does. Delete that file (or call reset()) to replay the demo.
 from __future__ import annotations
 
 import json
+import os
+import re
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,7 +27,16 @@ STATE_FILE = REPO_ROOT / ".cache" / "mock_state.json"
 FIRST_PRECEDENT = 21  # new sign-offs become P-21, P-22, ...
 SECONDS_PER_HUMAN_DECISION = 90
 
+
+def _signoff_delay() -> float:
+    """MOCK_SIGNOFF_DELAY=<seconds> imitates the live backend's slow sign-off (~50 s) for UI testing."""
+    try:
+        return min(max(float(os.environ.get("MOCK_SIGNOFF_DELAY", "0")), 0.0), 120.0)
+    except ValueError:
+        return 0.0
+
 _lock = threading.Lock()
+_REVIEWER = re.compile(r"[A-Za-z0-9._@ -]{1,60}")  # same rule as signoff/core.py
 
 # --- Seed memory (IDs and text match data/*.md) -----------------------------
 
@@ -200,17 +212,21 @@ def _pr_of(decision_id: str) -> int:
 
 def sign_off(pr_id: int, decision_id: str, reviewer: str) -> Verdict:
     reviewer = (reviewer or "").strip()
-    if not reviewer:
-        raise SignoffError("Enter a reviewer name before signing off.")
+    if not _REVIEWER.fullmatch(reviewer):
+        raise SignoffError("Enter a reviewer name (letters, digits, . _ @ - and spaces, up to 60 characters).")
     d = _decision(decision_id)
     if _pr_of(decision_id) != pr_id:
-        raise SignoffError(f"{decision_id} is not part of PR #{pr_id}.")
+        raise SignoffError(f"Decision {decision_id} is not part of PR #{pr_id}.")
+    time.sleep(_signoff_delay())
     with _lock:
         state = _load()
         if decision_id not in state["signoffs"]:
+            current = _verdict(d, True, state["signoffs"])
+            if current.verdict != "new":
+                raise SignoffError(f"{decision_id} is '{current.verdict}'. Only 'new' decisions need a human sign-off.")
             n = FIRST_PRECEDENT + len(state["signoffs"])
             state["signoffs"][decision_id] = {
-                "precedent_id": f"P-{n}", "reviewer": reviewer[:80], "at": _now(),
+                "precedent_id": f"P-{n}", "reviewer": reviewer, "at": _now(),
                 "decision": d.decision, "pr_id": pr_id,
             }
             _save(state)

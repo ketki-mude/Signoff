@@ -328,6 +328,10 @@
     .tab,.tab[aria-selected=true]{padding:8px 16px}
     .panel{padding:14px 18px 16px}
   }
+  .saving{color:var(--sig);font-weight:500;display:inline-flex;align-items:center;gap:8px}
+  .saving::before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid var(--sig-t);border-top-color:var(--sig);animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.saving::before{animation:none}}
   /* memory graph decision picker */
   .pick{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
   .pick button{font-family:"JetBrains Mono",monospace;font-size:11.5px;color:var(--muted);background:var(--sheet);border:1px solid var(--rule);border-radius:999px;padding:2px 10px}
@@ -358,7 +362,7 @@
     <div class="saved"><b id="saved">–</b>of decisions cleared without a human</div>
     <div>
       <p class="side-h">Reviewer</p>
-      <input class="rev" id="rev" value="" maxlength="80" aria-label="Reviewer name">
+      <input class="rev" id="rev" value="" maxlength="60" aria-label="Reviewer name">
     </div>
     <p class="status" id="modenote"></p>
   </aside>
@@ -400,14 +404,14 @@
     <h2 id="confirm-h"></h2>
     <ul class="ev"></ul>
     <div class="snyk-line"></div>
-    <p class="why">Overriding records your name against this decision in the audit record and makes it precedent for future PRs.</p>
-    <div class="acts"><button class="btn" value="cancel">Cancel</button><button class="btn danger" value="ok">Override and sign off</button></div>
+    <p class="why">Team memory says this decision is unsafe, so it can't become precedent. Ask the agent to fix it, or block it so the PR can't merge with it.</p>
+    <div class="acts"><button class="btn" value="cancel">Keep reviewing</button><button class="btn danger" value="block">Block it</button></div>
   </form>
 </dialog>
 
 <script>
 /* Signoff UI. Talks to ui/server.py, which wraps the Contract (mock or real core). */
-const S = {prs:[], cur:null, memory:true, mode:"swipe", verdicts:{}, signers:{}, focus:null, loading:false,
+const S = {prs:[], cur:null, memory:true, mode:"swipe", verdicts:{}, signers:{}, focus:null, loading:false, pending:{},
            blocked: JSON.parse(localStorage.getItem("signoff.blocked") || "{}")};
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -455,40 +459,63 @@ async function loadMetrics(){
 
 /* ---- verdict state ---- */
 function state(x){
+  if(S.pending[x.id]) return "saving";
   if(S.blocked[x.id]) return "blocked";
   if(x.precedent_id) return "signed";
   return x.verdict;
 }
 function findVerdict(id){ return Object.values(S.verdicts).flat().filter(Boolean).find(v => v.id === id); }
 
-function confirmOverride(x){
+// Conflicts can't be signed off (only "new" decisions can). Resolves "block" or "cancel".
+function conflictDialog(x){
   const d = $("#confirm");
-  d.querySelector("h2").textContent = `Sign off “${x.decision}” anyway?`;
+  d.querySelector("h2").textContent = `“${x.decision}” can't be signed off`;
   d.querySelector("ul").innerHTML = x.evidence.map(e => `<li>Contradicts <code>${esc(e.id)}</code> ${esc(e.text)}</li>`).join("");
   d.querySelector(".snyk-line").innerHTML = x.snyk ? snykTag(x) : "";
   d.returnValue = "";
   d.showModal(); d.querySelector("[value=cancel]").focus();
-  return new Promise(res => d.addEventListener("close", () => res(d.returnValue === "ok"), {once:true}));
+  return new Promise(res => d.addEventListener("close", () => res(d.returnValue === "block" ? "block" : "cancel"), {once:true}));
+}
+async function saveSignOff(x, prId, who){
+  S.pending[x.id] = true;
+  toast(`Saving your sign-off on <b>${esc(x.decision)}</b> to team memory…`, null, 0);
+  try {
+    const v = await api("sign_off", {pr_id:prId, decision_id:x.id, reviewer:who});
+    delete S.pending[x.id];
+    Object.assign(x, v);
+    toast(`Signed off <b>${esc(x.decision)}</b> · became precedent <span class="p">${esc(v.precedent_id || "")}</span>`);
+    G.graphsStale = true;
+    await loadSigners(prId).catch(()=>{});
+  } catch(e){ delete S.pending[x.id]; $("#toast").hidden = true; showError(e.message); }
+  render(); loadMetrics(); refreshTab();
 }
 let toastTimer = null;
-function toast(html, undoId){
+function toast(html, undoId, ms=5000){
   const t = $("#toast");
   t.innerHTML = `<span>${html}</span>` + (undoId ? `<button data-unblock="${esc(undoId)}">Undo</button>` : "");
   t.hidden = false; clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.hidden = true, 5000);
+  if(ms) toastTimer = setTimeout(() => t.hidden = true, ms);  // ms=0: stays until replaced
 }
-async function decide(id, yes, confirmed=false){
+const REVIEWER_RE = /^[A-Za-z0-9._@ -]{1,60}$/;  // same rule as the backend
+function reviewerProblem(){
+  const r = reviewer();
+  if(!r) return "Enter your name under Reviewer before signing off.";
+  if(!REVIEWER_RE.test(r)) return "Reviewer names can use letters, digits, . _ @ - and spaces (up to 60 characters).";
+  return null;
+}
+// Returns false if the decision can't be decided right now. A sign-off is saved in the background:
+// on the live backend Cognee takes about a minute, and the reviewer can keep going meanwhile.
+async function decide(id, yes){
   const x = findVerdict(id);
   if(yes){
-    if(!reviewer()){ showError("Enter your name under Reviewer before signing off."); $("#rev").focus(); return false; }
-    if(!confirmed && state(x) === "conflict" && !(await confirmOverride(x))) return false;
-    try {
-      const v = await api("sign_off", {pr_id:S.cur, decision_id:id, reviewer:reviewer()});
-      Object.assign(x, v);
-      toast(`Signed off <b>${esc(x.decision)}</b> · became precedent <span class="p">${esc(v.precedent_id || "")}</span>`);
-      await loadSigners(S.cur);
-    } catch(e){ showError(e.message); return false; }
-    loadMetrics();
+    const problem = reviewerProblem();
+    if(problem){ showError(problem); $("#rev").focus(); return false; }
+    if(state(x) === "conflict"){
+      if(await conflictDialog(x) === "block") return decide(id, false);
+      return false;
+    }
+    if(state(x) !== "new") return false;
+    saveSignOff(x, S.cur, reviewer());
   } else {
     S.blocked[id] = {who: reviewer() || "Reviewer", at: new Date().toISOString()};
     saveBlocked();
@@ -507,10 +534,12 @@ const why = x => esc(String(x.why || "").replace(/^(Agent:\s*)['"‘“](.*)['"�
 function swipeHtml(ds){
   const queue = ds.filter(x=>x.vv==="conflict"||x.vv==="new");
   if(!queue.length){
-    const s = ds.filter(x=>x.vv==="signed").length, b = ds.filter(x=>x.vv==="blocked").length, c = ds.filter(x=>x.vv==="cleared").length;
+    const s = ds.filter(x=>x.vv==="signed"||x.vv==="saving").length, b = ds.filter(x=>x.vv==="blocked").length, c = ds.filter(x=>x.vv==="cleared").length;
+    const saving = ds.filter(x=>x.vv==="saving").length;
     const made = ds.filter(x=>x.vv==="signed").map(x=>x.precedent_id).filter(Boolean);
     const next = S.prs[S.prs.findIndex(q => q.pr_id === S.cur) + 1];
     return `<div class="done"><div class="sig">All caught up</div><p>${c} cleared by precedent, ${s} signed by you, ${b} blocked.</p>
+      ${saving ? `<p class="made"><span class="saving">Saving ${saving} sign-off${saving>1?"s":""} to team memory…</span></p>` : ""}
       ${made.length ? `<p class="made">Your sign-offs became precedent ${made.map(m=>`<code>${esc(m)}</code>`).join(" and ")}. Matching decisions in future PRs will clear without you.</p>` : ""}
       <div class="acts" style="justify-content:center"><button class="btn" data-goto="audit">View audit record</button>
       ${next ? `<button class="btn primary" data-pr="${esc(next.pr_id)}">Review #${esc(next.pr_id)} ${esc(next.title)}</button>` : ""}</div></div>`;
@@ -545,14 +574,21 @@ async function flyOut(card, dir){
   if(card.dataset.leaving) return;
   card.dataset.leaving = "1";
   const id = card.dataset.id;
-  if(dir > 0 && !reviewer()){ snapBack(card); showError("Enter your name under Reviewer before signing off."); $("#rev").focus(); return; }
   const x = findVerdict(id);
-  if(dir > 0 && state(x) === "conflict" && !(await confirmOverride(x))){ snapBack(card); return; }
+  if(dir > 0){
+    const problem = reviewerProblem();
+    if(problem){ snapBack(card); showError(problem); $("#rev").focus(); return; }
+    if(state(x) === "conflict"){
+      snapBack(card);
+      if(await conflictDialog(x) === "block") swipeTop(-1);
+      return;
+    }
+  }
   card.style.transition = "transform .3s ease-in, opacity .3s";
   card.style.transform = `translateX(${dir*600}px) rotate(${dir*25}deg)`;
   card.style.opacity = "0";
-  // On failure render() simply puts the card back on the deck.
-  await Promise.all([decide(id, dir>0, true), new Promise(r=>setTimeout(r, reduced()?0:280))]);
+  // decide() returns at once (the sign-off saves in the background); on failure render() restores the card.
+  await Promise.all([decide(id, dir>0), new Promise(r=>setTimeout(r, reduced()?0:280))]);
   render();
 }
 function snapBack(card){ delete card.dataset.leaving; card.style.transition="transform .25s"; card.style.transform=""; card.style.opacity=""; resetStamps(card); }
@@ -592,6 +628,9 @@ function byFor(x){
   }
   return {txt: x.evidence.map(e=>e.id).join(", ") || "precedent", human:false};
 }
+function savingRow(){
+  return `<div class="acts"><span class="saving">Saving to team memory…</span><span class="sig-meta">becomes precedent when Cognee has stored it</span></div>`;
+}
 function signedRow(x){
   const s = S.signers[x.id] || {reviewer:"Reviewer", precedent_id:x.precedent_id};
   return `<div class="acts"><span class="sig">${esc(s.reviewer)}</span><span class="sig-meta">${s.at?timeStr(s.at)+' · ':''}became precedent ${esc(s.precedent_id||x.precedent_id)}</span></div>`;
@@ -617,7 +656,7 @@ function render(){
   }
   const ds = vs.map(x=>({...x, vv:state(x)}));
   const c = k=>ds.filter(x=>x.vv===k).length;
-  const conflict=c("conflict"), nw=c("new"), cleared=c("cleared"), sg=c("signed"), bl=c("blocked");
+  const conflict=c("conflict"), nw=c("new"), cleared=c("cleared"), sg=c("signed")+c("saving"), bl=c("blocked");
   const need = conflict+nw;
   $("#headline").innerHTML =
     `<div class="stage"><b>${esc(p.lines_changed)}</b><span>lines changed</span></div><i class="flow" aria-hidden="true"></i>` +
@@ -633,9 +672,9 @@ function render(){
   if(conf.length) h += `<div class="group"><h2>Conflicts <span class="n">${conf.length}</span></h2>` + conf.map(x=>item(x,
     `<div class="why">${why(x)}${snykTag(x)}</div>${evList(x)}
      <div class="acts"><button class="btn danger" data-block="${esc(x.id)}">Block</button><button class="btn" data-why="${esc(x.id)}">See why</button></div>`,"var(--bad)")).join("") + `</div>`;
-  const nws = ds.filter(x=>x.vv==="new"||x.vv==="signed");
+  const nws = ds.filter(x=>x.vv==="new"||x.vv==="signed"||x.vv==="saving");
   if(nws.length) h += `<div class="group"><h2>Needs your sign-off <span class="n">${c("new")}</span></h2>` + nws.map(x=> x.vv==="signed"
-    ? item(x, signedRow(x), "var(--sig)")
+    ? item(x, signedRow(x), "var(--sig)") : x.vv==="saving" ? item(x, savingRow(), "var(--sig)")
     : item(x,`<div class="why">${why(x)}${snykTag(x)}<span class="nop">${S.memory?'No precedent found. Your sign-off becomes precedent for future PRs.':'Memory is off, so nothing can be cleared.'}</span></div>
        <div class="acts"><button class="btn primary" data-sign="${esc(x.id)}">Sign off</button><button class="btn" data-block="${esc(x.id)}">Block</button></div>`,"var(--new)")).join("") + `</div>`;
   const cl = ds.filter(x=>x.vv==="cleared");
@@ -701,32 +740,66 @@ const PAL = {
   sig:{fill:"#ECECFC", stroke:"#5B5BD6", text:"#4A4AC0"}, mem:{fill:"#E3F1FA", stroke:"#3A9BD5", text:"#20709F"},
   new:{fill:"#FDF1DD", stroke:"#E09A2E", text:"#B87513"}, ink:{fill:"#283149", stroke:"#283149", text:"#283149"},
 };
-const BAD_EDGES = new Set(["contradicts","violates"]), OK_EDGES = new Set(["follows","cleared_by","supports"]);
+// Edge names from both backends: the mock ("contradicts", "cleared_by", ...) and signoff/core.py
+// ("conflicts with", "supported by", "related to", "touches", "flagged by").
+const BAD_EDGES = new Set(["contradicts","violates","conflicts with","flagged by"]);
+const OK_EDGES = new Set(["follows","cleared_by","supports","supported by"]);
+const HUMAN_P = /^P-\d+$/;
 const G = {nodes:[], edges:[], byId:{}, adj:{}, parent:{}, yaw:-0.6, pitch:0.35, zoom:1, spin:true,
-           hover:null, sel:null, raf:0, decisions:{}, graphs:{}, canvas:null, dirty:true};
+           hover:null, sel:null, raf:0, decisions:{}, graphs:{}, graphsStale:false, load:0, canvas:null, dirty:true};
 
 function decisionState(id, edges){
   const v = findVerdict(id);
   if(v) return state(v);
   if(S.blocked[id]) return "blocked";
   const out = edges.filter(e => e.source === id).map(e => e.label);
-  if(out.includes("became")) return "signed";
+  if(out.includes("became") || edges.some(e => e.target === id && HUMAN_P.test(e.source))) return "signed";
   if(out.some(l => BAD_EDGES.has(l))) return "conflict";
   if(out.some(l => OK_EDGES.has(l))) return "cleared";
   return "new";
 }
-const STATE_PAL = {conflict:PAL.new, new:PAL.new, blocked:PAL.bad, cleared:PAL.ok, signed:PAL.sig};
+const STATE_PAL = {conflict:PAL.new, new:PAL.new, blocked:PAL.bad, cleared:PAL.ok, signed:PAL.sig, saving:PAL.sig};
+PAL.mute = {fill:"#EEF0F6", stroke:"#9AA4B2", text:"#6A7391"};
+
+// Make both backends' graphs line up: "concept:PR1-D5" is that decision, "concept:api/x.py" is that
+// file, and labels drop a leading "ID: " (shown separately).
+function normalizeGraph(g){
+  const map = id => {
+    if(!id.startsWith("concept:")) return id;
+    const v = id.slice(8);
+    if(/^[A-Za-z0-9]{1,26}-D\d{1,3}$/.test(v)) return v;
+    if(/\/|\.[a-z]{1,5}(:[\d-]+)?$/i.test(v)) return "file:" + v;
+    return id;
+  };
+  const nodes = g.nodes.map(n => ({...n, id: map(n.id),
+    type: map(n.id).startsWith("file:") ? "file" : n.type,
+    label: String(n.label).startsWith(n.id + ": ") ? String(n.label).slice(n.id.length + 2) : n.label}));
+  const edges = g.edges.map(e => ({...e, source: map(e.source), target: map(e.target)}));
+  return {nodes, edges};
+}
 
 async function loadGraph(){
   const vs = S.verdicts[S.cur] || [];
   const focus = S.focus;
   $("#graphpick").innerHTML = vs.map(v => `<button data-focus="${esc(v.id)}" aria-pressed="${v.id===focus}" title="${esc(v.decision)}">${esc(v.id)}</button>`).join("");
-  if(!G.canvas) $("#graph").innerHTML = `<p class="hint" style="text-align:left;margin:8px">Recalling from Cognee…</p>`;
+  const token = ++G.load;
+  const progress = msg => { if(G.canvas && document.body.contains(G.canvas)) $("#graph .g3d-hint").textContent = msg;
+                            else $("#graph").innerHTML = `<p class="hint" style="text-align:left;margin:8px">${esc(msg)}</p>`; };
   try {
     for(const p of S.prs) if(!G.decisions[p.pr_id]) G.decisions[p.pr_id] = await api("extract/" + encodeURIComponent(p.checkpoint));
     const all = S.prs.flatMap(p => G.decisions[p.pr_id]);
-    const graphs = await Promise.all(all.map(d => api("graph/" + encodeURIComponent(d.id))));
-    buildGraph(graphs);
+    if(G.graphsStale){ G.graphs = {}; G.graphsStale = false; }
+    // graph() runs a live Cognee recall per decision: fetch two at a time and cache until a sign-off.
+    const todo = all.filter(d => !G.graphs[d.id]);
+    let done = all.length - todo.length;
+    if(todo.length) progress(`Recalling from Cognee… ${done} of ${all.length} decisions`);
+    const worker = async () => { for(let d; (d = todo.shift()); ){
+      G.graphs[d.id] = normalizeGraph(await api("graph/" + encodeURIComponent(d.id)));
+      if(token === G.load) progress(`Recalling from Cognee… ${++done} of ${all.length} decisions`); } };
+    await Promise.all([worker(), worker()]);
+    if(token !== G.load) return;  // a newer load started meanwhile
+    if(G.canvas && document.body.contains(G.canvas)) progress("Drag to rotate · scroll to zoom · click a node");
+    buildGraph(all.map(d => G.graphs[d.id]));
     mountCanvas();
     // Overview first; "See why" (S.focus) opens straight on one decision.
     select(S.focus && G.byId[S.focus] ? S.focus : null, false);
@@ -801,7 +874,9 @@ function nodeStyle(n){
   if(n.kind === "project") return {pal:PAL.ink, r:15};
   if(n.kind === "pr") return {pal:PAL.sig, r:12};
   if(n.kind === "decision") return {pal:STATE_PAL[n.state] || PAL.new, r:9};
-  if(n.kind === "precedent") return {pal:/^P-\d+$/.test(n.id) ? PAL.sig : PAL.ok, r:7.5};
+  if(n.kind === "precedent") return {pal:HUMAN_P.test(n.id) ? PAL.sig : PAL.ok, r:7.5};
+  if(n.kind === "snyk") return {pal:PAL.bad, r:6.5};
+  if(n.kind === "file" || n.kind === "concept") return {pal:PAL.mute, r:5};
   if(n.kind === "incident") return {pal:PAL.bad, r:7.5};
   if(n.kind === "standard"){
     const bad = (G.adj[n.id]||[]).some(e => BAD_EDGES.has(e.label));
@@ -810,7 +885,8 @@ function nodeStyle(n){
   return {pal:PAL.mem, r:6.5};
 }
 const edgePal = e => BAD_EDGES.has(e.label) ? PAL.bad : OK_EDGES.has(e.label) ? PAL.ok
-  : e.label === "became" ? PAL.sig : (e.label === "change" || e.label === "decided") ? {stroke:"#B9BFD6", text:"#6A7391"} : PAL.mem;
+  : (e.label === "became" || HUMAN_P.test(e.source) || HUMAN_P.test(e.target)) ? PAL.sig
+  : (e.label === "touches" || e.source.startsWith("concept:") || e.target.startsWith("concept:")) ? PAL.mute : (e.label === "change" || e.label === "decided") ? {stroke:"#B9BFD6", text:"#6A7391"} : PAL.mem;
 
 function mountCanvas(){
   if(G.canvas && document.body.contains(G.canvas)){ G.dirty = true; return; }
@@ -914,10 +990,12 @@ function draw(){
     ctx.lineWidth = focus ? 2.4 : 1.5; ctx.strokeStyle = pal.stroke; ctx.stroke();
     if(n.kind === "project"){ ctx.fillStyle = "#fff"; ctx.fillRect(p.x - r*.32, p.y - r*.32, r*.64, r*.64); }
     // labels: big nodes always, small ones when lit, near or focused
-    const minor = n.kind === "ticket" || n.kind === "checkpoint";
+    const minor = n.kind === "ticket" || n.kind === "checkpoint" || n.kind === "file" || n.kind === "concept";
     const show = !minor || focus || (hl && lit) || (!hl && fog(p.z) > .7);
     if(!show) return;
-    const name = n.kind === "project" ? "Project" : n.kind === "pr" ? `#${n.pr.pr_id} ${clip(n.label, 20)}` : n.kind === "checkpoint" ? "checkpoint" : n.id;
+    const name = n.kind === "project" ? "Project" : n.kind === "pr" ? `#${n.pr.pr_id} ${clip(n.label, 20)}`
+      : n.kind === "checkpoint" ? "checkpoint" : n.kind === "snyk" ? "Snyk"
+      : n.kind === "file" ? clip(n.id.slice(5).split("/").pop(), 22) : n.kind === "concept" ? clip(n.id.slice(8), 22) : n.id;
     ctx.font = (n.kind === "pr" || n.kind === "project" ? '600 12.5px "IBM Plex Sans", sans-serif' : '600 11.5px "JetBrains Mono", monospace');
     ctx.textAlign = "left"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(255,255,255,.92)";
     ctx.strokeText(name, p.x + r + 5, p.y + 4); ctx.fillStyle = n.kind === "project" || n.kind === "pr" ? "#283149" : pal.text; ctx.fillText(name, p.x + r + 5, p.y + 4);
@@ -994,7 +1072,7 @@ document.addEventListener("click", async e=>{
   const t = sel => e.target.closest(sel);
   if(t("#err button")){ $("#err").hidden = true; return; }
   const s = t("[data-sign]");
-  if(s){ s.disabled = true; await decide(s.dataset.sign, true); render(); return; }
+  if(s){ s.disabled = true; await decide(s.dataset.sign, true); render(); return; }  // returns once saving starts
   const b = t("[data-block]");
   if(b){ await decide(b.dataset.block, false); render(); return; }
   const u = t("[data-unblock]");

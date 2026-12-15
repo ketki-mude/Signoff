@@ -79,4 +79,9 @@ def test_errors_are_readable_json(client):
     assert r.status_code == 400 and "checkpoint" in r.json()["error"].lower()
     r = client.post("/api/sign_off", json={"pr_id": 2, "decision_id": "PR1-D5", "reviewer": "Priya"})
     assert r.status_code == 400 and "PR #2" in r.json()["error"]
+    # like the real backend: only "new" decisions can be signed off, and reviewer names are restricted
+    r = client.post("/api/sign_off", json={"pr_id": 1, "decision_id": "PR1-D4", "reviewer": "Priya"})
+    assert r.status_code == 400 and "Only 'new'" in r.json()["error"]
+    r = client.post("/api/sign_off", json={"pr_id": 1, "decision_id": "PR1-D5", "reviewer": "<b>x</b>"})
+    assert r.status_code == 400 and "reviewer" in r.json()["error"].lower()
     assert client.get("/api/graph/../../etc").status_code in (404, 422)
