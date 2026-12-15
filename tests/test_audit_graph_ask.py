@@ -22,7 +22,7 @@ def fakes(monkeypatch):
                v("PR1-D5", "cleared", ["P-13"], ["precedent"]),
                v("PR1-D6", "new")]
     monkeypatch.setattr(core, "extract", lambda cp, refresh=False: [Decision(**r.model_dump()) for r in results])
-    monkeypatch.setattr(core, "check", lambda ds, memory=True: [r for r in results if r.id in {d.id for d in ds}])
+    monkeypatch.setattr(core, "_verdicts", lambda ds, memory=True: [r for r in results if r.id in {d.id for d in ds}])
     monkeypatch.setattr(core, "precedents", lambda: [
         {"id": "P-13", "decision_id": "PR1-D5", "pr_id": 1, "reviewer": "k.mude", "at": "2026-12-15T22:23:09Z"},
         {"id": "P-20", "decision_id": "PR2-D9", "pr_id": 2, "reviewer": "x", "at": "t"}])

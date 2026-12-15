@@ -140,3 +140,10 @@ All config from .env (gitignored). Provide .env.example with names only.
 - `Verdict.precedent_id` = the precedent created when a human signed this decision off (null otherwise).
   Precedents that *cleared* a decision are in `evidence` (type `precedent`).
 - `Metrics.auto_cleared_pct` is 0–100.
+- Metrics (`signoff/metrics.py`): public `check()` with memory on logs one row per PR review after the verdicts
+  are decided; internal re-checks (sign_off, audit, graph) use `core._verdicts()` and log nothing. The same counts
+  for the same PR within 10 min are skipped (UI reruns). Rows go to Hotdata REST (`https://api.hotdata.dev/v1`,
+  Bearer key + `X-Workspace-Id`; database `signoff`, table `public.reviews`, CSV `append` load; read back with
+  `POST /v1/query`) and are mirrored in `.cache/metrics.sqlite3`. If Hotdata fails, rows stay unsynced locally and
+  are pushed on the next write; `metrics()` reads Hotdata, else SQLite. `human_seconds` is an estimate: 120 s per
+  decision that is not cleared. `python -m signoff.cli metrics [--reset]`. Never read when judging.

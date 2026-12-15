@@ -13,12 +13,12 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field
 
-from signoff import entire_io, llm, snyk_io, verdicts
+from signoff import entire_io, llm, metrics as review_metrics, snyk_io, verdicts
 from signoff import memory as team_memory
 from signoff.config import CACHE_DIR
 from signoff.memory import MemoryItem
 from signoff.models import (
-    Answer, AuditRecord, Blocked, Decision, Evidence, Graph, GraphEdge, GraphNode, HumanApproval,
+    Answer, AuditRecord, Blocked, Decision, Evidence, Graph, GraphEdge, GraphNode, HumanApproval, Metrics,
     PrecedentCleared, PRSummary, SignoffError, SnykFinding, Source, Verdict, require_checkpoint_id,
 )
 
@@ -131,7 +131,25 @@ def check(decisions: list[Decision], memory: bool = True) -> list[Verdict]:
     """Verdict per decision. With memory, every call recalls live from Cognee (never cached).
 
     memory=False skips Cognee entirely: no evidence, so every decision is "new".
+    A memory-on review of one PR is logged to the metrics store (numbers only, after the verdicts).
     """
+    results = _verdicts(decisions, memory)
+    if memory:
+        _record_review(results)
+    return results
+
+
+def _record_review(results: list[Verdict]) -> None:
+    prs = {pr.pr_id for v in results if (pr := pr_for_checkpoint(v.checkpoint))}
+    if len(prs) != 1:
+        return
+    try:
+        review_metrics.record(review_metrics.review_row(prs.pop(), results))
+    except SignoffError:
+        pass  # metrics are best effort; a review never fails because of them
+
+
+def _verdicts(decisions: list[Decision], memory: bool = True) -> list[Verdict]:
     decisions = [d if isinstance(d, Decision) else Decision.model_validate(d) for d in decisions]
     if not memory:
         return [Verdict(**d.model_dump(), verdict="new", evidence=[], snyk=_snyk_for(d)) for d in decisions]
@@ -201,9 +219,9 @@ def sign_off(pr_id: int, decision_id: str, reviewer: str) -> Verdict:
     existing = precedents()
     already = next((p for p in existing if p.get("decision_id") == decision_id), None)
     if already:
-        return check([decision])[0]
+        return _verdicts([decision])[0]
 
-    current = check([decision])[0]
+    current = _verdicts([decision])[0]
     if current.verdict != "new":
         raise SignoffError(f"{decision_id} is '{current.verdict}'. Only 'new' decisions need a human sign-off.")
 
@@ -234,7 +252,7 @@ AUDIT_LABEL = "Change-review evidence (supports SOC 2 CC8.1)"
 
 def _audit(pr_id: int) -> tuple[AuditRecord, list[Verdict]]:
     pr = get_pr(pr_id)
-    results = check(extract(pr.checkpoint))
+    results = _verdicts(extract(pr.checkpoint))
     signed = {p["decision_id"]: p for p in precedents() if p.get("pr_id") == pr_id}
     approved = [
         HumanApproval(id=v.id, decision=v.decision, reviewer=signed[v.id]["reviewer"],
@@ -316,7 +334,7 @@ def _type_of(node_id: str) -> str:
 
 def graph(decision_id: str) -> Graph:
     """Decision -> files and evidence recalled from Cognee -> items those link to."""
-    verdict = check([_decision_by_id(decision_id)])[0]
+    verdict = _verdicts([_decision_by_id(decision_id)])[0]
     nodes: dict[str, GraphNode] = {
         verdict.id: GraphNode(id=verdict.id, label=f"{verdict.id}: {verdict.decision}", type="decision")}
     edges: list[GraphEdge] = []
@@ -370,3 +388,11 @@ def ask(question: str) -> Answer:
     recalled = {i.id: i for i in items}
     sources = [Source(type=recalled[s].type, id=s) for s in dict.fromkeys(result.source_ids) if s in recalled]
     return Answer(answer=result.answer.strip(), sources=sources)
+
+
+# --- metrics ------------------------------------------------------------------
+
+def metrics() -> Metrics:
+    """Reviews logged so far and the share of decisions cleared without a human (0-100).
+    Read from Hotdata when configured, else the local SQLite mirror. Never used for verdicts."""
+    return review_metrics.load()[0]

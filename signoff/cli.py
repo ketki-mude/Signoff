@@ -102,6 +102,22 @@ def _graph(args: argparse.Namespace) -> None:
         print(f"  {labels[e.source]}  --{e.label}-->  {labels[e.target]}")
 
 
+def _metrics(args: argparse.Namespace) -> None:
+    from signoff import metrics
+
+    if args.reset:
+        metrics.reset()
+        print("Review metrics cleared (local mirror and Hotdata).")
+        return
+    m, source = metrics.load()
+    print(f"Review metrics from {source}. Numbers only; never used to decide verdicts.\n")
+    print(f"{'PR':<4} {'AT':<21} {'DECISIONS':>9} {'CLEARED':>8} {'CONFLICT':>9} {'NEW':>4} {'HUMAN_S':>8}")
+    for r in m.reviews:
+        print(f"{r.pr_id:<4} {r.at:<21} {r.decisions:>9} {r.cleared:>8} {r.conflict:>9} {r.new:>4} {r.human_seconds:>8}")
+    print(f"\n{len(m.reviews)} reviews, {m.auto_cleared_pct}% of decisions cleared without a human. "
+          f"Human time is an estimate ({metrics.HUMAN_SECONDS_PER_DECISION} s per decision not cleared).")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m signoff.cli", description="Signoff backend CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -137,6 +153,9 @@ def main(argv: list[str] | None = None) -> int:
     gr = sub.add_parser("graph", help="decision -> evidence -> related items")
     gr.add_argument("--decision", required=True)
     gr.set_defaults(func=_graph)
+    me = sub.add_parser("metrics", help="logged reviews and the share cleared without a human (Hotdata)")
+    me.add_argument("--reset", action="store_true", help="clear the review log (demo reset)")
+    me.set_defaults(func=_metrics)
 
     args = parser.parse_args(argv)
     try:

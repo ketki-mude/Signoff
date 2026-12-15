@@ -15,7 +15,7 @@ def fakes(monkeypatch):
     state = {"stored": [], "improved": 0, "verdict": "new", "precedents": []}
     monkeypatch.setattr(core, "extract", lambda checkpoint, refresh=False: [D5])
     monkeypatch.setattr(core, "precedents", lambda: state["precedents"])
-    monkeypatch.setattr(core, "check", lambda ds, memory=True: [
+    monkeypatch.setattr(core, "_verdicts", lambda ds, memory=True: [
         Verdict(**ds[0].model_dump(), verdict=state["verdict"])])
     monkeypatch.setattr(core.team_memory, "add_precedent", lambda item: state["stored"].append(item))
 
