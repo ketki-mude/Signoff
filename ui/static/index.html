@@ -256,6 +256,22 @@
   .confirm .acts{justify-content:flex-end;margin-top:18px}
   .done .made{font-size:14px;color:var(--sig);max-width:46ch;margin:0 auto 6px}
   .done .made code{background:var(--sig-t);color:var(--sig);border-radius:6px;padding:1px 6px}
+  /* 3D memory graph */
+  .g3d{position:relative}
+  .g3d canvas{display:block;width:100%;height:520px;touch-action:none;cursor:grab;border-radius:10px;
+              background:radial-gradient(circle at 50% 45%,#FFFFFF 0,#F7F8FC 70%)}
+  .g3d-tip{position:absolute;pointer-events:none;background:var(--ink);color:#EEF1FA;font-size:12.5px;border-radius:8px;padding:5px 9px;max-width:240px;box-shadow:0 6px 18px rgba(40,49,73,.2)}
+  .g3d-tip[hidden]{display:none}
+  .g3d-tip b{font-family:"JetBrains Mono",monospace;font-weight:600;margin-right:4px}
+  .g3d-ctl{position:absolute;top:10px;right:10px;display:flex;gap:6px}
+  .g3d-ctl .btn{font-size:12.5px;padding:4px 10px;background:rgba(255,255,255,.9)}
+  .g3d-hint{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--muted)}
+  .g3d-detail{background:var(--sheet);border-radius:14px;padding:16px 20px;margin-top:12px;box-shadow:0 1px 2px rgba(40,49,73,.04);min-height:54px}
+  .g3d-detail .ev{margin-top:8px}
+  .g3d-sub{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+  .g3d-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin:0 5px 0 12px;vertical-align:0}
+  .g3d-legend i:first-child{margin-left:0}
+  @media (max-width:760px){.g3d canvas{height:380px}.g3d-hint{display:none}}
   /* memory graph decision picker */
   .pick{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
   .pick button{font-family:"JetBrains Mono",monospace;font-size:11.5px;color:var(--muted);background:var(--sheet);border:1px solid var(--rule);border-radius:999px;padding:2px 10px}
@@ -308,10 +324,11 @@
     <section class="panel" id="review"></section>
     <section class="panel" id="audit" hidden></section>
     <section class="panel" id="memory" hidden>
-      <p style="margin-top:0" id="graphtitle"></p>
       <div class="pick" id="graphpick" role="group" aria-label="Decision"></div>
       <div class="graph" id="graph"></div>
-      <p class="legend">Every node is a record recalled from Cognee. Purple nodes are human sign-offs.</p>
+      <div class="g3d-detail" id="graphtitle" aria-live="polite"></div>
+      <p class="legend g3d-legend"><i style="--c:#283149"></i>Project <i style="--c:#5B5BD6"></i>PR or human sign-off <i style="--c:#E09A2E"></i>needs you
+        <i style="--c:#E05D7B"></i>contradicts <i style="--c:#22A383"></i>clears <i style="--c:#3A9BD5"></i>ticket or checkpoint</p>
     </section>
     <section class="panel" id="ask" hidden>
       <form class="ask" id="askform"><input id="q" maxlength="500" value="Why does Signoff review decisions instead of diffs?" aria-label="Question"><button class="btn primary" id="askbtn">Ask</button></form>
@@ -619,74 +636,274 @@ function downloadAudit(){
   document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 1000);
 }
 
-/* ---- memory graph ---- */
+/* ---- memory graph (3D) ----
+   Project -> one edge per PR (change) -> its decisions -> what Cognee recalled for each.
+   Built from the Contract only: extract() per PR, graph() per decision, merged here.
+   Drawn on a plain canvas with a small 3D force layout: drag to rotate, scroll to zoom, click a node. */
 const PAL = {
   bad:{fill:"#FCE9EE", stroke:"#E05D7B", text:"#C24764"}, ok:{fill:"#E2F5EF", stroke:"#22A383", text:"#178568"},
   sig:{fill:"#ECECFC", stroke:"#5B5BD6", text:"#4A4AC0"}, mem:{fill:"#E3F1FA", stroke:"#3A9BD5", text:"#20709F"},
-  new:{fill:"#FDF1DD", stroke:"#E09A2E", text:"#B87513"},
+  new:{fill:"#FDF1DD", stroke:"#E09A2E", text:"#B87513"}, ink:{fill:"#283149", stroke:"#283149", text:"#283149"},
 };
 const BAD_EDGES = new Set(["contradicts","violates"]), OK_EDGES = new Set(["follows","cleared_by","supports"]);
-function focusDecision(){
-  const vs = S.verdicts[S.cur] || [];
-  if(S.focus && vs.some(v => v.id === S.focus)) return S.focus;
-  const pick = vs.find(v => state(v) === "conflict") || vs.find(v => state(v) === "blocked") || vs[0];
-  return pick && pick.id;
+const G = {nodes:[], edges:[], byId:{}, adj:{}, parent:{}, yaw:-0.6, pitch:0.35, zoom:1, spin:true,
+           hover:null, sel:null, raf:0, decisions:{}, graphs:{}, canvas:null, dirty:true};
+
+function decisionState(id, edges){
+  const v = findVerdict(id);
+  if(v) return state(v);
+  if(S.blocked[id]) return "blocked";
+  const out = edges.filter(e => e.source === id).map(e => e.label);
+  if(out.includes("became")) return "signed";
+  if(out.some(l => BAD_EDGES.has(l))) return "conflict";
+  if(out.some(l => OK_EDGES.has(l))) return "cleared";
+  return "new";
 }
+const STATE_PAL = {conflict:PAL.new, new:PAL.new, blocked:PAL.bad, cleared:PAL.ok, signed:PAL.sig};
+
 async function loadGraph(){
-  const id = focusDecision(); const x = id && findVerdict(id);
   const vs = S.verdicts[S.cur] || [];
-  $("#graphpick").innerHTML = vs.map(v => `<button data-focus="${esc(v.id)}" aria-pressed="${v.id===id}" title="${esc(v.decision)}">${esc(v.id)}</button>`).join("");
-  if(!x){ $("#graphtitle").textContent = "No decisions loaded yet."; $("#graph").innerHTML = ""; return; }
-  const st = state(x);
-  const phrase = {conflict:"conflicts with team memory", blocked:"was blocked", cleared:"was cleared",
-                  signed:"became precedent", new:"has no precedent yet"}[st];
-  $("#graphtitle").innerHTML = `Why <b>“${esc(x.decision)}”</b> ${phrase}`;
-  $("#graph").innerHTML = `<p class="hint" style="text-align:left;margin:8px">Recalling from Cognee…</p>`;
-  try { drawGraph(await api("graph/" + encodeURIComponent(id)), id, st); }
-  catch(e){ $("#graph").innerHTML = ""; showError(e.message); }
+  const focus = S.focus;
+  $("#graphpick").innerHTML = vs.map(v => `<button data-focus="${esc(v.id)}" aria-pressed="${v.id===focus}" title="${esc(v.decision)}">${esc(v.id)}</button>`).join("");
+  if(!G.canvas) $("#graph").innerHTML = `<p class="hint" style="text-align:left;margin:8px">Recalling from Cognee…</p>`;
+  try {
+    for(const p of S.prs) if(!G.decisions[p.pr_id]) G.decisions[p.pr_id] = await api("extract/" + encodeURIComponent(p.checkpoint));
+    const all = S.prs.flatMap(p => G.decisions[p.pr_id]);
+    const graphs = await Promise.all(all.map(d => api("graph/" + encodeURIComponent(d.id))));
+    buildGraph(graphs);
+    mountCanvas();
+    // Overview first; "See why" (S.focus) opens straight on one decision.
+    select(S.focus && G.byId[S.focus] ? S.focus : null, false);
+  } catch(e){ $("#graph").innerHTML = ""; G.canvas = null; showError(e.message); }
 }
-function drawGraph(g, rootId, st){
-  // Columns by distance from the decision: decision | its evidence | records linked to that evidence.
-  const depth = {[rootId]: 0}, q = [rootId], adj = {};
-  g.edges.forEach(e => { (adj[e.source] ||= []).push(e.target); (adj[e.target] ||= []).push(e.source); });
-  while(q.length){ const n = q.shift(); (adj[n]||[]).forEach(m => { if(!(m in depth)){ depth[m] = depth[n]+1; q.push(m); } }); }
-  const nodes = g.nodes.filter(n => n.id in depth);
-  const cols = [0,1,2].map(d => nodes.filter(n => Math.min(depth[n.id],2) === d));
-  const W = 190, H = 56, X = [40, 430, 670], GAP = 84;
-  const height = Math.max(300, Math.max(...cols.map(c => c.length)) * GAP + 60);
-  const pos = {};
-  cols.forEach((c, d) => { const span = (c.length - 1) * Math.max(GAP, Math.min(160, (height - 120) / Math.max(1, c.length - 1)));
-    const step = c.length > 1 ? span / (c.length - 1) : 0, top = height/2 - span/2 - H/2;
-    c.forEach((n, i) => pos[n.id] = {x: X[d], y: top + i*step}); });
-  // second-level nodes sit right of their parent, nudged down so edges stay readable
-  cols[2].forEach(n => { const parent = (adj[n.id]||[]).find(m => depth[m] === 1); if(parent) pos[n.id].y = Math.min(height - H - 10, pos[parent].y + 108); });
-  const width = 880; // fixed, so every graph has the same scale
-  const edgeColor = e => BAD_EDGES.has(e.label) ? PAL.bad : OK_EDGES.has(e.label) ? PAL.ok : e.label === "became" ? PAL.sig : PAL.mem;
-  const nodeColor = n => {
-    if(n.id === rootId) return {conflict:PAL.new, new:PAL.new, blocked:PAL.bad, cleared:PAL.ok, signed:PAL.sig}[st];
-    if(n.type === "precedent") return /^P-\d+$/.test(n.id) ? PAL.sig : PAL.ok;
-    const into = g.edges.find(e => e.target === n.id && e.source === rootId);
-    if(into) return edgeColor(into);
-    return PAL.mem;
-  };
-  const clip = (t, n) => t.length > n ? t.slice(0, n-1) + "…" : t;
-  const lines = g.edges.filter(e => pos[e.source] && pos[e.target]).map(e => {
-    let a = pos[e.source], b = pos[e.target];
-    if(depth[e.source] > depth[e.target]) [a, b] = [b, a];
-    const x1 = a.x + W, y1 = a.y + H/2, x2 = b.x, y2 = b.y + H/2, c = edgeColor(e);
-    const dash = BAD_EDGES.has(e.label) ? ` stroke-dasharray="6 5"` : "";
-    const mx = (x1 + x2)/2, my = (y1 + y2)/2 - 8;
-    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c.stroke}" stroke-width="${dash?2:1.5}"${dash}/>` +
-      `<text x="${mx}" y="${my}" text-anchor="middle" fill="${c.text}" font-family="JetBrains Mono" font-size="12" paint-order="stroke" stroke="#fff" stroke-width="4">${esc(e.label)}</text>`;
-  }).join("");
-  const boxes = nodes.map(n => { const p = pos[n.id], c = nodeColor(n);
-    const label = n.type === "checkpoint" ? clip(n.id, 16) : n.id;
-    return `<g><title>${esc(n.id)}: ${esc(n.label)}</title><rect x="${p.x}" y="${p.y}" width="${W}" height="${H}" rx="12" fill="${c.fill}" stroke="${c.stroke}"/>` +
-      `<text x="${p.x+16}" y="${p.y+24}" font-weight="600" font-family="JetBrains Mono">${esc(label)}</text>` +
-      `<text x="${p.x+16}" y="${p.y+42}" fill="#6A7391">${esc(clip(n.label, 25))}</text></g>`; }).join("");
-  const desc = g.edges.map(e => `${e.source} ${e.label} ${e.target}`).join("; ");
-  $("#graph").innerHTML = `<svg viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${esc(desc)}"><g font-family="IBM Plex Sans" font-size="13">${lines}${boxes}</g></svg>`;
+
+function buildGraph(graphs){
+  const old = Object.fromEntries(G.nodes.map(n => [n.id, n]));
+  const nodes = {}, edges = {};
+  const addNode = (id, label, kind, extra={}) => { if(!nodes[id]) nodes[id] = {id, label, kind, ...extra}; return nodes[id]; };
+  const addEdge = (source, target, label) => { edges[source+"|"+target] ||= {source, target, label}; };
+  addNode("PROJECT", "All changes", "project");
+  S.prs.forEach(p => {
+    addNode("PR"+p.pr_id, p.title, "pr", {pr:p});
+    addEdge("PROJECT", "PR"+p.pr_id, "change");
+    addNode(p.checkpoint, "Entire checkpoint", "checkpoint");
+    addEdge("PR"+p.pr_id, p.checkpoint, "session");
+  });
+  const allEdges = graphs.flatMap(g => g.edges);
+  graphs.forEach((g, i) => {
+    const d = S.prs.flatMap(p => G.decisions[p.pr_id].map(x => ({...x, pr:p.pr_id})))[i];
+    addNode(d.id, d.decision, "decision", {decision:d, state:decisionState(d.id, allEdges)});
+    addEdge("PR"+d.pr, d.id, "decided");
+    g.nodes.forEach(n => { if(n.type !== "decision" && n.type !== "checkpoint") addNode(n.id, n.label, n.type); });
+    g.edges.forEach(e => { if(nodes[e.source] && nodes[e.target] && e.label !== "made_in") addEdge(e.source, e.target, e.label); });
+  });
+  G.nodes = Object.values(nodes); G.edges = Object.values(edges);
+  G.byId = nodes; G.adj = {};
+  G.edges.forEach(e => { (G.adj[e.source] ||= []).push(e); (G.adj[e.target] ||= []).push(e); });
+  // BFS from the project: parent pointers (for highlighting the path) and starting positions
+  G.parent = {PROJECT:null}; const depth = {PROJECT:0}; const q = ["PROJECT"];
+  while(q.length){ const id = q.shift(); (G.adj[id]||[]).forEach(e => { const o = e.source === id ? e.target : e.source;
+    if(!(o in depth)){ depth[o] = depth[id] + 1; G.parent[o] = id; q.push(o); } }); }
+  const prs = G.nodes.filter(n => n.kind === "pr");
+  G.nodes.forEach(n => {
+    n.depth = depth[n.id] ?? 3;
+    if(old[n.id]){ Object.assign(n, {x:old[n.id].x, y:old[n.id].y, z:old[n.id].z, vx:0, vy:0, vz:0}); return; }
+    if(n.kind === "project"){ Object.assign(n, {x:0, y:0, z:0}); }
+    else if(n.kind === "pr"){ const a = 2*Math.PI*prs.indexOf(n)/prs.length; Object.assign(n, {x:Math.cos(a)*150, y:(prs.indexOf(n)%2?-30:30), z:Math.sin(a)*150}); }
+    else { const p = nodes[G.parent[n.id]] || nodes.PROJECT; const r = () => (Math.random()-.5)*120;
+           const px = p.x ?? 0, py = p.y ?? 0, pz = p.z ?? 0; const len = Math.hypot(px, py, pz) || 1;
+           Object.assign(n, {x:px + px/len*90 + r(), y:py + py/len*90 + r(), z:pz + pz/len*90 + r()}); }
+    n.vx = n.vy = n.vz = 0;
+  });
+  layout(Object.keys(old).length ? 120 : 420);
+  G.R = Math.max(120, ...G.nodes.map(n => Math.hypot(n.x, n.y, n.z)));  // radius, to fit the canvas
 }
+
+function layout(steps){
+  const N = G.nodes, rest = {change:170, decided:120, session:80};
+  for(let s = 0; s < steps; s++){
+    const cool = 1 - s/steps;
+    for(let i = 0; i < N.length; i++) for(let j = i+1; j < N.length; j++){
+      const a = N[i], b = N[j]; let dx = a.x-b.x, dy = a.y-b.y, dz = a.z-b.z;
+      const d2 = Math.max(dx*dx + dy*dy + dz*dz, 25), f = 5200/d2, d = Math.sqrt(d2);
+      dx *= f/d; dy *= f/d; dz *= f/d;
+      a.vx += dx; a.vy += dy; a.vz += dz; b.vx -= dx; b.vy -= dy; b.vz -= dz;
+    }
+    G.edges.forEach(e => { const a = G.byId[e.source], b = G.byId[e.target];
+      let dx = b.x-a.x, dy = b.y-a.y, dz = b.z-a.z; const d = Math.hypot(dx, dy, dz) || 1;
+      const f = (d - (rest[e.label] || 95)) * 0.04 / d; dx *= f; dy *= f; dz *= f;
+      a.vx += dx; a.vy += dy; a.vz += dz; b.vx -= dx; b.vy -= dy; b.vz -= dz; });
+    N.forEach(n => { if(n.kind === "project"){ n.x = n.y = n.z = n.vx = n.vy = n.vz = 0; return; }
+      n.vx -= n.x*0.002; n.vy -= n.y*0.004; n.vz -= n.z*0.002;
+      const sp = Math.hypot(n.vx, n.vy, n.vz), cap = 12*cool + 1;
+      if(sp > cap){ n.vx *= cap/sp; n.vy *= cap/sp; n.vz *= cap/sp; }
+      n.x += n.vx; n.y += n.vy; n.z += n.vz; n.vx *= .6; n.vy *= .6; n.vz *= .6; });
+  }
+}
+
+function nodeStyle(n){
+  if(n.kind === "project") return {pal:PAL.ink, r:15};
+  if(n.kind === "pr") return {pal:PAL.sig, r:12};
+  if(n.kind === "decision") return {pal:STATE_PAL[n.state] || PAL.new, r:9};
+  if(n.kind === "precedent") return {pal:/^P-\d+$/.test(n.id) ? PAL.sig : PAL.ok, r:7.5};
+  if(n.kind === "incident") return {pal:PAL.bad, r:7.5};
+  if(n.kind === "standard"){
+    const bad = (G.adj[n.id]||[]).some(e => BAD_EDGES.has(e.label));
+    return {pal: bad ? PAL.bad : PAL.ok, r:7.5};
+  }
+  return {pal:PAL.mem, r:6.5};
+}
+const edgePal = e => BAD_EDGES.has(e.label) ? PAL.bad : OK_EDGES.has(e.label) ? PAL.ok
+  : e.label === "became" ? PAL.sig : (e.label === "change" || e.label === "decided") ? {stroke:"#B9BFD6", text:"#6A7391"} : PAL.mem;
+
+function mountCanvas(){
+  if(G.canvas && document.body.contains(G.canvas)){ G.dirty = true; return; }
+  $("#graph").innerHTML = `<div class="g3d"><canvas aria-label="3D memory graph: the project links to each PR, each PR to its decisions, and each decision to the incidents, standards and precedents recalled for it. Pick a node or a decision ID to see details below."></canvas>
+    <div class="g3d-tip" hidden></div>
+    <div class="g3d-ctl"><button class="btn" data-g3d="spin" aria-pressed="true">Pause rotation</button><button class="btn" data-g3d="reset">Reset view</button></div>
+    <div class="g3d-hint">Drag to rotate · scroll to zoom · click a node</div></div>`;
+  const c = G.canvas = $("#graph canvas");
+  const wrap = c.parentElement; let drag = null;
+  if(reduced()) { G.spin = false; wrap.querySelector('[data-g3d="spin"]').textContent = "Rotate"; wrap.querySelector('[data-g3d="spin"]').setAttribute("aria-pressed","false"); }
+  c.addEventListener("pointerdown", e => { drag = {x:e.clientX, y:e.clientY, moved:0, yaw:G.yaw, pitch:G.pitch}; c.setPointerCapture(e.pointerId); });
+  c.addEventListener("pointermove", e => {
+    const r = c.getBoundingClientRect();
+    if(drag){ const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
+      G.yaw = drag.yaw + dx*0.008; G.pitch = Math.max(-1.3, Math.min(1.3, drag.pitch + dy*0.008)); G.dirty = true; }
+    const h = hit(e.clientX - r.left, e.clientY - r.top);
+    if(h !== G.hover){ G.hover = h; G.dirty = true; }
+    c.style.cursor = drag && drag.moved > 3 ? "grabbing" : h ? "pointer" : "grab";
+    const tip = wrap.querySelector(".g3d-tip");
+    if(h && !(drag && drag.moved > 3)){ tip.hidden = false; tip.innerHTML = `<b>${esc(h.kind === "pr" ? "#" + h.pr.pr_id : h.id)}</b> ${esc(h.label)}`;
+      tip.style.left = Math.min(e.clientX - r.left + 14, r.width - 250) + "px"; tip.style.top = (e.clientY - r.top + 14) + "px"; }
+    else tip.hidden = true;
+  });
+  c.addEventListener("pointerup", e => { if(drag && drag.moved <= 3){ const r = c.getBoundingClientRect(); const h = hit(e.clientX - r.left, e.clientY - r.top); select(h ? h.id : null, true); } drag = null; });
+  c.addEventListener("pointerleave", () => { G.hover = null; wrap.querySelector(".g3d-tip").hidden = true; G.dirty = true; });
+  c.addEventListener("wheel", e => { e.preventDefault(); G.zoom = Math.max(.5, Math.min(2.6, G.zoom * Math.exp(-e.deltaY*0.0012))); G.dirty = true; }, {passive:false});
+  new ResizeObserver(() => G.dirty = true).observe(c);
+  cancelAnimationFrame(G.raf);
+  const tick = () => { if(!document.body.contains(c)) return;
+    if(G.spin && !drag && !$("#memory").hidden){ G.yaw += 0.0025; G.dirty = true; }
+    if(G.dirty && !$("#memory").hidden) draw();
+    G.raf = requestAnimationFrame(tick); };
+  tick();
+}
+
+// Rotate (yaw, pitch) and apply perspective; returns unscaled screen offsets. draw() fits them to the canvas.
+function rotate(n){
+  const cy = Math.cos(G.yaw), sy = Math.sin(G.yaw), cp = Math.cos(G.pitch), sp = Math.sin(G.pitch);
+  const x1 = n.x*cy - n.z*sy, z1 = n.x*sy + n.z*cy;
+  const y2 = n.y*cp - z1*sp, z2 = n.y*sp + z1*cp;
+  const cam = 4 * G.R, k = cam/(cam - z2);
+  return {x: x1*k, y: y2*k, z: z2, k};
+}
+function hit(mx, my){
+  let best = null;
+  G.nodes.forEach(n => { const p = n._p; if(!p) return; const r = nodeStyle(n).r * Math.max(.6, p.s) + 5;
+    if((mx-p.x)**2 + (my-p.y)**2 < r*r && (!best || p.z > best._p.z)) best = n; });
+  return best;
+}
+// Selected node, its neighbours, and each of their paths back to the project (lit nodes + lit edges).
+function highlightSet(){
+  const id = G.sel; if(!id) return null;
+  const set = new Set([id]), edges = new Set();
+  (G.adj[id]||[]).forEach(e => { if(e.label === "session") return; set.add(e.source); set.add(e.target); edges.add(e); });
+  [...set].forEach(n => { for(let c = n, p = G.parent[c]; p; c = p, p = G.parent[p]){
+    set.add(p); (G.adj[c]||[]).forEach(e => { if((e.source === p && e.target === c) || (e.source === c && e.target === p)) edges.add(e); }); } });
+  set.edges = edges;
+  return set;
+}
+
+function draw(){
+  G.dirty = false;
+  const c = G.canvas, dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if(c.width !== W*dpr || c.height !== H*dpr){ c.width = W*dpr; c.height = H*dpr; }
+  const ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const rot = G.nodes.map(rotate);
+  // Fit the bounding box (eased, so rotation stays smooth); leave room for labels on the right.
+  const xs = rot.map(r => r.x), ys = rot.map(r => r.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const target = {f: Math.min((W - 190) / Math.max(1, x1 - x0), (H - 80) / Math.max(1, y1 - y0)), cx: (x0 + x1)/2, cy: (y0 + y1)/2};
+  const ease = (a, b) => a === undefined ? b : a + (b - a) * 0.08;
+  G.fit = ease(G.fit, target.f); G.cx = ease(G.cx, target.cx); G.cy = ease(G.cy, target.cy);
+  if(Math.abs(target.f - G.fit) > 0.001 || Math.abs(target.cx - G.cx) > 0.5) G.dirty = true;
+  const f = G.fit * G.zoom, ox = W/2 - 55, oy = H/2;
+  G.nodes.forEach((n, i) => { const r = rot[i]; n._p = {x: ox + (r.x - G.cx)*f, y: oy + (r.y - G.cy)*f, z: r.z, s: r.k * Math.min(1.25, Math.max(.8, f))}; });
+  const zs = G.nodes.map(n => n._p.z), zmin = Math.min(...zs), zmax = Math.max(...zs);
+  const fog = z => .35 + .65 * (zmax === zmin ? 1 : (z - zmin)/(zmax - zmin));
+  const hl = highlightSet();
+  // lit edges: those touching the selected node, plus its path back to the project
+  const onPath = e => !!hl && hl.edges.has(e);
+  // edges, far first
+  [...G.edges].sort((a, b) => (G.byId[a.source]._p.z + G.byId[a.target]._p.z) - (G.byId[b.source]._p.z + G.byId[b.target]._p.z)).forEach(e => {
+    const a = G.byId[e.source]._p, b = G.byId[e.target]._p, pal = edgePal(e), lit = onPath(e);
+    ctx.globalAlpha = hl ? (lit ? 1 : .1) : fog((a.z + b.z)/2) * .9;
+    ctx.strokeStyle = pal.stroke; ctx.lineWidth = lit ? 2.2 : BAD_EDGES.has(e.label) ? 1.6 : 1.2;
+    ctx.setLineDash(BAD_EDGES.has(e.label) ? [6, 5] : []);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    if(lit){ ctx.setLineDash([]); ctx.font = '500 11px "JetBrains Mono", monospace'; ctx.textAlign = "center";
+      const mx = (a.x + b.x)/2, my = (a.y + b.y)/2 - 6;
+      ctx.lineWidth = 4; ctx.strokeStyle = "#fff"; ctx.strokeText(e.label, mx, my); ctx.fillStyle = pal.text; ctx.fillText(e.label, mx, my); }
+  });
+  ctx.setLineDash([]);
+  // nodes, far first
+  [...G.nodes].sort((a, b) => a._p.z - b._p.z).forEach(n => {
+    const p = n._p, {pal, r: r0} = nodeStyle(n), r = r0 * Math.max(.6, p.s);
+    const lit = !hl || hl.has(n.id), focus = n.id === G.sel || n === G.hover;
+    ctx.globalAlpha = lit ? (hl ? 1 : fog(p.z)) : .18;
+    if(focus){ ctx.beginPath(); ctx.arc(p.x, p.y, r + 6, 0, 7); ctx.fillStyle = pal.fill; ctx.fill(); }
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7);
+    ctx.fillStyle = n.kind === "project" ? "#283149" : n.kind === "pr" ? pal.stroke : pal.fill; ctx.fill();
+    ctx.lineWidth = focus ? 2.4 : 1.5; ctx.strokeStyle = pal.stroke; ctx.stroke();
+    if(n.kind === "project"){ ctx.fillStyle = "#fff"; ctx.fillRect(p.x - r*.32, p.y - r*.32, r*.64, r*.64); }
+    // labels: big nodes always, small ones when lit, near or focused
+    const minor = n.kind === "ticket" || n.kind === "checkpoint";
+    const show = !minor || focus || (hl && lit) || (!hl && fog(p.z) > .7);
+    if(!show) return;
+    const name = n.kind === "project" ? "Project" : n.kind === "pr" ? `#${n.pr.pr_id} ${clip(n.label, 20)}` : n.kind === "checkpoint" ? "checkpoint" : n.id;
+    ctx.font = (n.kind === "pr" || n.kind === "project" ? '600 12.5px "IBM Plex Sans", sans-serif' : '600 11.5px "JetBrains Mono", monospace');
+    ctx.textAlign = "left"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(255,255,255,.92)";
+    ctx.strokeText(name, p.x + r + 5, p.y + 4); ctx.fillStyle = n.kind === "project" || n.kind === "pr" ? "#283149" : pal.text; ctx.fillText(name, p.x + r + 5, p.y + 4);
+  });
+  ctx.globalAlpha = 1;
+}
+const clip = (t, n) => t.length > n ? t.slice(0, n-1) + "…" : t;
+
+function select(id, user){
+  G.sel = id && G.byId[id] ? id : null; G.dirty = true;
+  if(G.sel && G.byId[G.sel].kind === "decision") S.focus = G.sel;
+  document.querySelectorAll("#graphpick button").forEach(b => b.setAttribute("aria-pressed", b.dataset.focus === G.sel));
+  if(user && G.sel){ G.spin = false; const b = document.querySelector('[data-g3d="spin"]'); if(b){ b.textContent = "Rotate"; b.setAttribute("aria-pressed","false"); } }
+  renderDetail();
+}
+function renderDetail(){
+  const n = G.sel && G.byId[G.sel], el = $("#graphtitle");
+  if(!n){ el.innerHTML = `Team memory across <b>${S.prs.length} PRs</b>: each PR links to its decisions, and each decision to what Cognee recalled. Pick a node.`; return; }
+  const links = (G.adj[n.id]||[]).filter(e => e.source === n.id && e.label !== "session")
+    .map(e => ({e, o:G.byId[e.target]}));
+  const back = (G.adj[n.id]||[]).filter(e => e.target === n.id && e.label !== "change" && e.label !== "decided").map(e => ({e, o:G.byId[e.source]}));
+  const li = ({e, o}, verb) => `<li>${esc(verb || e.label.replace("_", " "))} <code>${esc(o.kind === "pr" ? "#" + o.pr.pr_id : o.id)}</code> ${esc(o.label)}</li>`;
+  if(n.kind === "decision"){
+    const phrase = {conflict:"conflicts with team memory", blocked:"was blocked", cleared:"was cleared",
+                    signed:"became precedent", new:"has no precedent yet"}[n.state];
+    const ev = links.filter(x => x.e.label !== "decided");
+    el.innerHTML = `Why <b>“${esc(n.label)}”</b> ${phrase}
+      <span class="g3d-sub">${esc(n.id)} in #${esc(n.decision.id.split("-")[0].slice(2))} · ${why({why:n.decision.why})}</span>
+      ${ev.length ? `<ul class="ev">${ev.map(x => li(x)).join("")}</ul>` : `<span class="g3d-sub">Nothing relevant in team memory.</span>`}`;
+  } else if(n.kind === "pr"){
+    const ds = links.filter(x => x.e.label === "decided").map(x => x.o);
+    const count = k => ds.filter(d => d.state === k).length;
+    el.innerHTML = `<b>#${esc(n.pr.pr_id)} ${esc(n.label)}</b>
+      <span class="g3d-sub">${esc(n.pr.lines_changed)} lines changed · ${ds.length} decisions: ${count("cleared")} cleared, ${count("signed")} signed, ${count("conflict")+count("blocked")} conflict, ${count("new")} new</span>`;
+  } else if(n.kind === "project"){
+    renderDetailEmpty();
+  } else {
+    el.innerHTML = `<b>${esc(n.id)}</b> ${esc(n.label)}<span class="g3d-sub">${esc(n.kind)} recalled from Cognee</span>
+      ${back.length ? `<ul class="ev">${back.map(x => `<li><code>${esc(x.o.id)}</code> ${esc(x.e.label.replace("_", " "))} this · ${esc(x.o.label)}</li>`).join("")}</ul>` : ""}`;
+  }
+}
+function renderDetailEmpty(){ const s = G.sel; G.sel = null; renderDetail(); G.sel = s; }
 
 /* ---- ask ---- */
 async function ask(){
@@ -733,7 +950,11 @@ document.addEventListener("click", async e=>{
   const w = t("[data-why]");
   if(w){ S.focus = w.dataset.why; goto("memory"); return; }
   const f = t("[data-focus]");
-  if(f){ S.focus = f.dataset.focus; loadGraph(); return; }
+  if(f){ select(f.dataset.focus, true); return; }
+  const g = t("[data-g3d]");
+  if(g){ if(g.dataset.g3d === "reset"){ G.yaw = -0.6; G.pitch = 0.35; G.zoom = 1; select(null, false); }
+         else { G.spin = !G.spin; g.textContent = G.spin ? "Pause rotation" : "Rotate"; g.setAttribute("aria-pressed", G.spin); }
+         G.dirty = true; return; }
   if(t("#dl")){ downloadAudit(); return; }
   if(t("#retry")){ loadPR(); return; }
   const p = t("[data-pr]");
