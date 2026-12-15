@@ -51,16 +51,16 @@
     "subagent_tokens_complete": true
   },
   "redaction": {
-    "replacements": 119,
+    "replacements": 120,
     "layers": {
       "betterleaks": 2,
       "connection_string": 0,
       "credential_key": 0,
       "credential_value": 31,
       "credentialed_uri": 0,
-      "entropy": 65,
+      "entropy": 66,
       "key_context": 23,
-      "provider_token": 11,
+      "provider_token": 12,
       "shell_stdin": 0
     }
   },
