@@ -3,22 +3,26 @@
 Each memory-on review logs one row (PR, time, verdict counts, human seconds). Hotdata is the store
 when HOTDATA_API_KEY is set; SQLite (.cache/metrics.sqlite3) mirrors every row and is the fallback
 when Hotdata is not configured or unreachable. Rows Hotdata missed are pushed on the next write.
+The weekly trend is aggregated by the store itself (Hotdata SQL, or SQLite when offline).
+Synthetic history (data/sample_reviews.csv) can be loaded for demos; those rows carry sample=1.
 
 These numbers are never read when deciding verdicts: verdicts come only from live Cognee recall.
 """
 
 from __future__ import annotations
 
+import csv
 import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import requests
 
-from signoff.config import CACHE_DIR, setup_env
-from signoff.models import Metrics, Review, SignoffError, Verdict
+from signoff.config import CACHE_DIR, DATA_DIR, setup_env
+from signoff.models import Metrics, Review, SignoffError, Verdict, Week
 
 DB_PATH = CACHE_DIR / "metrics.sqlite3"
+SAMPLE_PATH = DATA_DIR / "sample_reviews.csv"
 HOTDATA_URL = "https://api.hotdata.dev/v1"
 HOTDATA_DATABASE = "signoff"
 HOTDATA_SCHEMA = "public"
@@ -29,9 +33,10 @@ TIMEOUT = (10, 60)
 HUMAN_SECONDS_PER_DECISION = 120
 DUPLICATE_WINDOW = timedelta(minutes=10)
 
-COLUMNS = ("pr_id", "at", "decisions", "cleared", "conflict", "new", "human_seconds")
+COLUMNS = ("pr_id", "at", "decisions", "cleared", "conflict", "new", "human_seconds", "sample")
 COLUMN_TYPES = {"pr_id": "BIGINT", "at": "VARCHAR", "decisions": "BIGINT", "cleared": "BIGINT",
-                "conflict": "BIGINT", "new": "BIGINT", "human_seconds": "BIGINT"}
+                "conflict": "BIGINT", "new": "BIGINT", "human_seconds": "BIGINT", "sample": "BIGINT"}
+WEEK_COLUMNS = ("week", "reviews", "decisions", "cleared", "human_seconds", "sample_reviews")
 
 
 class HotdataError(Exception):
@@ -48,11 +53,22 @@ def review_row(pr_id: int, results: list[Verdict], human_seconds: int | None = N
     return Review(pr_id=pr_id, at=at, decisions=len(results), human_seconds=int(human_seconds), **counts)
 
 
-def compute(reviews: list[Review]) -> Metrics:
+def _pct(cleared: int, total: int) -> float:
+    return round(100.0 * cleared / total, 1) if total else 0.0
+
+
+def compute(reviews: list[Review], weekly: list[Week] | None = None) -> Metrics:
     total = sum(r.decisions for r in reviews)
     cleared = sum(r.cleared for r in reviews)
-    pct = round(100.0 * cleared / total, 1) if total else 0.0
-    return Metrics(reviews=sorted(reviews, key=lambda r: r.at), auto_cleared_pct=pct)
+    return Metrics(reviews=sorted(reviews, key=lambda r: r.at), auto_cleared_pct=_pct(cleared, total),
+                   weekly=weekly or [])
+
+
+def _to_week(row) -> Week:
+    values = dict(zip(WEEK_COLUMNS, row))
+    values["week"] = str(values["week"])[:10]
+    values = {k: (v if k == "week" else int(v or 0)) for k, v in values.items()}
+    return Week(**values, auto_cleared_pct=_pct(values["cleared"], values["decisions"]))
 
 
 # --- SQLite mirror ----------------------------------------------------------------
@@ -62,18 +78,28 @@ def _db() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.execute(
         "CREATE TABLE IF NOT EXISTS reviews (pr_id INTEGER, at TEXT, decisions INTEGER, cleared INTEGER, "
-        "conflict INTEGER, new INTEGER, human_seconds INTEGER, synced INTEGER DEFAULT 0)")
+        "conflict INTEGER, new INTEGER, human_seconds INTEGER, synced INTEGER DEFAULT 0, sample INTEGER DEFAULT 0)")
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(reviews)")}
+    if "sample" not in columns:  # mirror created before sample rows existed
+        conn.execute("ALTER TABLE reviews ADD COLUMN sample INTEGER DEFAULT 0")
     return conn
 
 
-_SELECT_ALL = "SELECT pr_id, at, decisions, cleared, conflict, new, human_seconds FROM reviews ORDER BY at"
-_SELECT_PR = ("SELECT pr_id, at, decisions, cleared, conflict, new, human_seconds FROM reviews "
-              "WHERE pr_id = ? ORDER BY at")
-_SELECT_PENDING = ("SELECT pr_id, at, decisions, cleared, conflict, new, human_seconds FROM reviews "
-                   "WHERE synced = 0 ORDER BY at")
-_INSERT = ("INSERT INTO reviews (pr_id, at, decisions, cleared, conflict, new, human_seconds, synced) "
-           "VALUES (?, ?, ?, ?, ?, ?, ?, 0)")
-_HOTDATA_SELECT = "SELECT pr_id, at, decisions, cleared, conflict, new, human_seconds FROM reviews ORDER BY at"
+_FIELDS = "pr_id, at, decisions, cleared, conflict, new, human_seconds, COALESCE(sample, 0) AS sample"
+_SELECT_ALL = "SELECT " + _FIELDS + " FROM reviews ORDER BY at"
+_SELECT_PR = "SELECT " + _FIELDS + " FROM reviews WHERE pr_id = ? ORDER BY at"
+_SELECT_PENDING = "SELECT " + _FIELDS + " FROM reviews WHERE synced = 0 ORDER BY at"
+_HAS_SAMPLE = "SELECT COUNT(*) FROM reviews WHERE sample = 1"
+_INSERT = ("INSERT INTO reviews (pr_id, at, decisions, cleared, conflict, new, human_seconds, sample, synced) "
+           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)")
+_HOTDATA_SELECT = _SELECT_ALL
+_WEEK_SUMS = ("COUNT(*) AS reviews, SUM(decisions) AS decisions, SUM(cleared) AS cleared, "
+              "SUM(human_seconds) AS human_seconds, SUM(COALESCE(sample, 0)) AS sample_reviews FROM reviews")
+# Weeks start on Monday in both stores.
+_HOTDATA_WEEKLY = ("SELECT CAST(date_trunc('week', CAST(substr(at, 1, 10) AS DATE)) AS VARCHAR) AS week, "
+                   + _WEEK_SUMS + " GROUP BY 1 ORDER BY 1")
+_SQLITE_WEEKLY = ("SELECT date(substr(at, 1, 10), 'weekday 0', '-6 days') AS week, "
+                  + _WEEK_SUMS + " GROUP BY week ORDER BY week")
 
 
 def _local_rows(query: str = _SELECT_ALL, args: tuple = ()) -> list[tuple]:
@@ -82,7 +108,13 @@ def _local_rows(query: str = _SELECT_ALL, args: tuple = ()) -> list[tuple]:
 
 
 def _to_review(row) -> Review:
-    return Review(**dict(zip(COLUMNS, row)))
+    values = dict(zip(COLUMNS, row))
+    values["sample"] = bool(values.get("sample") or 0)
+    return Review(**values)
+
+
+def _row(review: Review) -> tuple:
+    return tuple(int(getattr(review, c)) if c == "sample" else getattr(review, c) for c in COLUMNS)
 
 
 def _is_duplicate(review: Review) -> bool:
@@ -165,33 +197,34 @@ def _database_id(create: bool) -> str | None:
 
 def _hotdata_append(reviews: list[Review]) -> None:
     db = _database_id(create=True)
-    lines = [",".join(COLUMNS)] + [",".join(str(getattr(r, c)) for c in COLUMNS) for r in reviews]
+    lines = [",".join(COLUMNS)] + [",".join(str(v) for v in _row(r)) for r in reviews]
     body = {"mode": "append", "format": "csv", "data": "\n".join(lines) + "\n", "columns": COLUMN_TYPES}
     path = f"/databases/{db}/schemas/{HOTDATA_SCHEMA}/tables/{HOTDATA_TABLE}/loads"
     _check(_call("POST", path, json=body), "load")
 
 
-def _hotdata_reviews() -> list[Review]:
+def _hotdata_query(sql: str) -> list[list]:
     db = _database_id(create=False)
     if db is None:
         return []
-    body = {"database_id": db, "sql": _HOTDATA_SELECT, "async": False}
-    data = _check(_call("POST", "/query", json=body), "query")
-    cols = data.get("columns", [])
-    return [Review(**dict(zip(cols, row))) for row in data.get("rows", [])]
+    data = _check(_call("POST", "/query", json={"database_id": db, "sql": sql, "async": False}), "query")
+    return data.get("rows", [])
+
+
+def _hotdata_metrics() -> Metrics:
+    reviews = [_to_review(row) for row in _hotdata_query(_HOTDATA_SELECT)]
+    weekly = [_to_week(row) for row in _hotdata_query(_HOTDATA_WEEKLY)] if reviews else []
+    return compute(reviews, weekly)
+
+
+def _local_metrics() -> Metrics:
+    return compute([_to_review(r) for r in _local_rows()], [_to_week(r) for r in _local_rows(_SQLITE_WEEKLY)])
 
 
 # --- public ---------------------------------------------------------------------
 
-def record(review: Review) -> str:
-    """Log one review. Returns where it went: "hotdata", "sqlite" or "skipped" (a rerun)."""
-    try:
-        if _is_duplicate(review):
-            return "skipped"
-        with _db() as conn:
-            conn.execute(_INSERT, tuple(getattr(review, c) for c in COLUMNS))
-    except (sqlite3.Error, OSError) as exc:
-        raise SignoffError(f"Could not save review metrics locally ({exc}).") from None
+def _sync() -> str:
+    """Push rows Hotdata has not seen yet. Returns the store that holds them."""
     if not hotdata_enabled():
         return "sqlite"
     pending = _local_rows(_SELECT_PENDING)
@@ -204,17 +237,47 @@ def record(review: Review) -> str:
     return "hotdata"
 
 
+def record(review: Review) -> str:
+    """Log one review. Returns where it went: "hotdata", "sqlite" or "skipped" (a rerun)."""
+    try:
+        if _is_duplicate(review):
+            return "skipped"
+        with _db() as conn:
+            conn.execute(_INSERT, _row(review))
+    except (sqlite3.Error, OSError) as exc:
+        raise SignoffError(f"Could not save review metrics locally ({exc}).") from None
+    return _sync()
+
+
+def load_sample(path=None) -> tuple[int, str]:
+    """Load the synthetic review history (sample=1) for demos. Returns (rows, store)."""
+    path = path or SAMPLE_PATH
+    try:
+        with open(path, newline="") as f:
+            reviews = [Review(**row, sample=True) for row in csv.DictReader(f)]
+    except (OSError, ValueError) as exc:
+        raise SignoffError(f"Could not read sample reviews ({exc}).") from None
+    try:
+        with _db() as conn:
+            if conn.execute(_HAS_SAMPLE).fetchone()[0]:
+                raise SignoffError("Sample reviews are already loaded. Run 'metrics --reset' first.")
+            conn.executemany(_INSERT, [_row(r) for r in reviews])
+    except (sqlite3.Error, OSError) as exc:
+        raise SignoffError(f"Could not save sample reviews locally ({exc}).") from None
+    return len(reviews), _sync()
+
+
 def load() -> tuple[Metrics, str]:
     """Metrics plus the store they came from: Hotdata when reachable, else the SQLite mirror."""
     if hotdata_enabled():
         try:
-            return compute(_hotdata_reviews()), "hotdata"
+            return _hotdata_metrics(), "hotdata"
         except HotdataError as exc:
             source = f"sqlite ({exc})"
     else:
         source = "sqlite (HOTDATA_API_KEY not set)"
     try:
-        return compute([_to_review(r) for r in _local_rows()]), source
+        return _local_metrics(), source
     except (sqlite3.Error, OSError) as exc:
         raise SignoffError(f"Could not read review metrics ({exc}).") from None
 

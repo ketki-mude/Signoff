@@ -56,7 +56,8 @@ AuditRecord: {"pr_id": 1, "human_approved": [{"id","decision","reviewer","at","p
               "precedent_cleared": [{"id","decision","precedent_ids"}],
               "blocked": [{"id","decision","evidence_ids"}], "checkpoints": [], "generated_at": "..."}
 Graph:   {"nodes": [{"id","label","type"}], "edges": [{"source","target","label"}]}
-Metrics: {"reviews": [{"pr_id","at","decisions","cleared","conflict","new","human_seconds"}], "auto_cleared_pct": 0.0}
+Metrics: {"reviews": [{"pr_id","at","decisions","cleared","conflict","new","human_seconds","sample"}], "auto_cleared_pct": 0.0,
+         "weekly": [{"week","reviews","decisions","cleared","human_seconds","sample_reviews","auto_cleared_pct"}]}
 Answer:  {"answer": "...", "sources": [{"type","id"}]}
 ```
 
@@ -149,4 +150,8 @@ All config from .env (gitignored). Provide .env.example with names only.
   Bearer key + `X-Workspace-Id`; database `signoff`, table `public.reviews`, CSV `append` load; read back with
   `POST /v1/query`) and are mirrored in `.cache/metrics.sqlite3`. If Hotdata fails, rows stay unsynced locally and
   are pushed on the next write; `metrics()` reads Hotdata, else SQLite. `human_seconds` is an estimate: 120 s per
-  decision that is not cleared. `python -m signoff.cli metrics [--reset]`. Never read when judging.
+  decision that is not cleared. `python -m signoff.cli metrics [--reset] [--load-sample]`. Never read when judging.
+- Contract addition (additive, defaults keep the mock valid): `Review.sample` (bool) and `Metrics.weekly`. The weekly
+  trend is aggregated by the store: Hotdata SQL (`date_trunc('week', …)`, weeks start Monday) or SQLite offline.
+  `data/sample_reviews.csv` is synthetic history (24 reviews, 6 weeks before the demo week, PR ids 101–124,
+  auto-cleared share rising 21% → 85%), loaded only on request with `sample=1` so it never passes as a live review.
