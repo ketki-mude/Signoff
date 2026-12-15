@@ -135,6 +135,9 @@ All config from .env (gitignored). Provide .env.example with names only.
   PR #1's fixture is labelled sample data. Dependency scan: 17 known issues, all transitive via cognee and
   streamlit-agraph; gunicorn's fix (27) is blocked by cognee's `gunicorn<24` pin, and we never run gunicorn.
   Snyk Code (SAST) must be enabled at org level (Settings → Snyk Code), not group level.
+- Repo scans (2026-12-15, results in `SECURITY.md`): Snyk Code 0 issues on 21 files; Open Source 17 transitive
+  issues via cognee, none fixable by upgrade; AI-BOM saved to `docs/aibom.cdx.json`. Snyk Secrets and
+  `snyk aibom test` are not available on our plan (403). Scan a `git archive HEAD` export so `.env` is never sent.
 - Graph per dataset can be read with `cognee.modules.graph.methods.get_formatted_graph_data(dataset_id, user)`
   (use this for `graph()` in M5).
 - `Verdict.precedent_id` = the precedent created when a human signed this decision off (null otherwise).
