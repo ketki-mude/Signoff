@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signoff — design preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Caveat:wght@600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    /* "Calm IDE": soft syntax-highlight palette on dot-grid paper */
+    --paper:#F2F4FA; --dot:#D9DFEC; --sheet:#FFFFFF; --ink:#283149; --muted:#6A7391; --rule:#E1E5F0;
+    --sig:#5B5BD6;  --sig-t:#ECECFC;   /* iris: human sign-off */
+    --ok:#22A383;   --ok-t:#E2F5EF;    /* mint: cleared */
+    --bad:#E05D7B;  --bad-t:#FCE9EE;   /* rose: conflict */
+    --new:#E09A2E;  --new-t:#FDF1DD;   /* amber: needs you */
+    --mem:#3A9BD5;  --mem-t:#E3F1FA;   /* sky: memory / graph */
+  }
+  *{box-sizing:border-box}
+  body{margin:0;color:var(--ink);font:15px/1.55 "IBM Plex Sans",system-ui,sans-serif;
+       background:var(--paper) radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0/22px 22px}
+  code,.mono{font-family:"JetBrains Mono",monospace;font-size:12.5px}
+  button{font:inherit;cursor:pointer}
+  :focus-visible{outline:2px solid var(--sig);outline-offset:2px}
+
+  .app{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
+  aside{border-right:1px solid var(--rule);padding:24px 18px;display:flex;flex-direction:column;gap:22px}
+  .brand{font-weight:700;font-size:20px;letter-spacing:-.01em}
+  .brand small{display:block;font-weight:400;font-size:13px;color:var(--muted)}
+  .side-h{font-size:13px;color:var(--muted);margin:0 0 6px}
+  .pr{display:block;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:8px 10px;color:var(--ink)}
+  .pr[aria-current=true]{background:var(--sheet);border-color:var(--rule);font-weight:600}
+  .pr span{display:block;font-size:12px;color:var(--muted);font-weight:400}
+  .toggle{display:flex;align-items:center;justify-content:space-between}
+  .switch{width:42px;height:24px;border-radius:12px;border:none;background:var(--ok);position:relative;transition:background .2s}
+  .switch::after{content:"";position:absolute;top:3px;left:21px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .2s}
+  .switch[aria-checked=false]{background:#9AA4B2}
+  .switch[aria-checked=false]::after{left:3px}
+  .saved b{font-size:28px;font-weight:600;display:block;line-height:1.1}
+  .saved{font-size:13px;color:var(--muted)}
+  input.rev{width:100%;padding:7px 9px;border:1px solid var(--rule);border-radius:6px;font:inherit;background:var(--sheet)}
+
+  main{padding:28px 40px 60px;max-width:980px}
+  h1{font-size:15px;font-weight:500;color:var(--muted);margin:0}
+  .headline{font-size:38px;font-weight:600;letter-spacing:-.02em;line-height:1.15;margin:6px 0 14px}
+  .headline .need{color:var(--new)}
+  .headline .muted{color:#98A2B0;font-weight:400}
+  .bar{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--rule);max-width:560px}
+  .bar i{display:block;transition:flex .4s}
+  .legend{font-size:13px;color:var(--muted);margin-top:6px}
+
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin:20px 0 16px}
+  .tab{background:none;border:none;padding:10px 14px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tab[aria-selected=true]{color:var(--ink);border-color:var(--ink);font-weight:600}
+  .panel[hidden]{display:none}
+
+  .group{margin-bottom:26px}
+  .group h2{font-size:16px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .group h2 .n{font-weight:400;color:var(--muted)}
+  .item{background:var(--sheet);border-left:4px solid var(--c);border-radius:0 6px 6px 0;padding:14px 18px;margin-bottom:8px}
+  .item .top{display:flex;justify-content:space-between;gap:16px;align-items:baseline}
+  .item .d{font-weight:600}
+  .item .why{color:var(--muted);font-size:14px}
+  .ev{margin:8px 0 0;padding:0;list-style:none;font-size:14px}
+  .ev li{margin:2px 0}
+  .ev code{background:#EEF1F4;padding:1px 6px;border-radius:4px}
+  .acts{display:flex;gap:8px;margin-top:10px;align-items:center}
+  .btn{border:1px solid var(--rule);background:var(--sheet);border-radius:6px;padding:6px 12px;color:var(--ink)}
+  .btn.primary{background:var(--sig);border-color:var(--sig);color:#fff}
+  .btn.danger{color:var(--bad);border-color:#E6C2BF}
+  .snyk{display:inline-block;font-size:12px;color:var(--bad);border:1px solid #E6C2BF;border-radius:4px;padding:0 6px;margin-left:6px}
+  .sig{font-family:Caveat,cursive;color:var(--sig);font-size:26px;line-height:1;animation:ink .9s ease-out}
+  .sig-meta{font-size:13px;color:var(--sig)}
+  @keyframes ink{from{clip-path:inset(0 100% 0 0);opacity:.3}to{clip-path:inset(0 0 0 0);opacity:1}}
+  @media (prefers-reduced-motion:reduce){.sig{animation:none}.bar i,.switch,.switch::after{transition:none}}
+  details.cleared summary{cursor:pointer;font-size:16px;font-weight:600;margin-bottom:10px;list-style:none}
+  details.cleared summary::-webkit-details-marker{display:none}
+  details.cleared summary::before{content:"▸ ";color:var(--muted)}
+  details.cleared[open] summary::before{content:"▾ "}
+  .item.quiet{padding:10px 18px}
+  .item.quiet .d{font-weight:500}
+  .by{font-size:13px;color:var(--muted)}
+  .by.human{color:var(--sig)}
+
+  .sheet{background:var(--sheet);border-radius:8px;padding:24px 28px}
+  .sheet h3{font-size:15px;margin:18px 0 6px}
+  .sheet h3:first-child{margin-top:0}
+  .sheet table{width:100%;border-collapse:collapse;font-size:14px}
+  .sheet td{padding:6px 0;border-bottom:1px solid #EEF1F4;vertical-align:top}
+  .sheet td:last-child{text-align:right}
+
+  .graph{background:var(--sheet);border-radius:8px;padding:12px}
+  .ask{display:flex;gap:8px}
+  .ask input{flex:1;padding:10px 12px;border:1px solid var(--rule);border-radius:6px;font:inherit}
+  .answer{background:var(--sheet);border-radius:8px;padding:18px 22px;margin-top:14px;max-width:72ch}
+  .chip{display:inline-block;font-family:"IBM Plex Mono",monospace;font-size:12px;border:1px solid var(--rule);border-radius:4px;padding:1px 7px;margin:8px 6px 0 0}
+  .chip.human{color:var(--sig);border-color:#B9C5EE}
+  .note{font-size:13px;color:var(--muted);margin-top:40px}
+
+  /* review mode switch */
+  .modes{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden;margin-bottom:20px;background:var(--sheet)}
+  .modes button{border:none;background:none;padding:7px 16px;color:var(--muted)}
+  .modes button[aria-pressed=true]{background:var(--ink);color:#fff}
+
+  /* swipe deck */
+  .deck-wrap{display:flex;flex-direction:column;align-items:center;gap:18px}
+  .deck{position:relative;width:min(420px,100%);height:290px}
+  .card{position:absolute;inset:0;background:var(--sheet);border-radius:14px;border-top:6px solid var(--c);
+        box-shadow:0 1px 2px rgba(28,37,51,.08),0 8px 24px rgba(28,37,51,.08);padding:22px 24px;display:flex;flex-direction:column;
+        touch-action:none;user-select:none;transform-origin:50% 120%}
+  .card.top{cursor:grab}
+  .card.top:active{cursor:grabbing}
+  .card.back1{transform:translateY(12px) scale(.96);opacity:.7}
+  .card.back2{transform:translateY(24px) scale(.92);opacity:.4}
+  .card.back1 > *,.card.back2 > *{visibility:hidden}
+  .card .kind{font-size:13px;font-weight:600;color:var(--c)}
+  .card .d{font-size:22px;font-weight:600;line-height:1.25;margin:6px 0 8px}
+  .card .why{color:var(--muted);font-size:14px}
+  .card .ev{margin-top:12px}
+  .card .foot{margin-top:auto;font-size:13px;color:var(--muted)}
+  .stamp{position:absolute;top:22px;padding:4px 12px;border:3px solid;border-radius:8px;font-weight:700;font-size:20px;opacity:0;transform:rotate(-12deg);pointer-events:none}
+  .stamp.yes{right:20px;color:var(--sig);border-color:var(--sig);font-family:Caveat,cursive;font-size:30px;transform:rotate(-10deg)}
+  .stamp.no{left:20px;color:var(--bad);border-color:var(--bad);transform:rotate(12deg)}
+  .swipe-btns{display:flex;gap:28px;align-items:center}
+  .round{width:60px;height:60px;border-radius:50%;border:2px solid;background:var(--sheet);font-size:24px;line-height:1}
+  .round.no{color:var(--bad);border-color:#E6C2BF}
+  .round.yes{color:var(--sig);border-color:#B9C5EE}
+  .hint{font-size:13px;color:var(--muted);text-align:center}
+  .done{text-align:center;padding:50px 20px}
+  .done .sig{font-size:40px}
+  .blocked-line{font-size:13px;color:var(--bad)}
+
+  /* ===== Calm IDE theme layer ===== */
+  aside{background:rgba(255,255,255,.72);backdrop-filter:blur(6px);border-right-color:var(--rule)}
+  .brand{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .brand .logo{width:28px;height:28px;border-radius:8px;background:conic-gradient(from 200deg,var(--ok),var(--mem),var(--sig),var(--bad),var(--new),var(--ok));
+               display:grid;place-items:center}
+  .brand .logo::after{content:"";width:12px;height:12px;border-radius:3px;background:#fff}
+  .brand small{flex-basis:100%}
+
+  /* PR list as a git branch rail */
+  .rail{position:relative;padding-left:18px}
+  .rail::before{content:"";position:absolute;left:6px;top:14px;bottom:14px;width:2px;background:linear-gradient(var(--sig),var(--mem));border-radius:2px}
+  .pr{position:relative;border-radius:10px}
+  .pr::before{content:"";position:absolute;left:-17px;top:14px;width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid var(--mem)}
+  .pr[aria-current=true]{box-shadow:0 1px 3px rgba(40,49,73,.06)}
+  .pr[aria-current=true]::before{background:var(--sig);border-color:var(--sig);box-shadow:0 0 0 4px var(--sig-t)}
+  .pr span{font-family:"JetBrains Mono",monospace;font-size:11.5px}
+  .switch{background:var(--ok)}
+  .saved b{background:linear-gradient(90deg,var(--ok),var(--mem));-webkit-background-clip:text;background-clip:text;color:transparent}
+  input.rev{border-radius:10px}
+
+  /* headline as a data pipeline */
+  .pipe{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:8px 0 12px}
+  .deck{height:270px}
+  .tabs{margin:14px 0 14px}
+  .modes{margin-bottom:14px}
+  .stage{background:var(--sheet);border:1px solid var(--rule);border-radius:12px;padding:10px 16px;box-shadow:0 1px 2px rgba(40,49,73,.04)}
+  .stage b{display:block;font:600 30px/1.1 "JetBrains Mono",monospace;letter-spacing:-.02em}
+  .stage span{font-size:13px;color:var(--muted)}
+  .stage.need{background:var(--new-t);border-color:#F4D9A8}
+  .stage.need b{color:#B87513}
+  .stage.zero{background:var(--ok-t);border-color:#BFE8DA}
+  .stage.zero b{color:var(--ok)}
+  .flow{width:34px;height:2px;background:repeating-linear-gradient(90deg,var(--mem) 0 6px,transparent 6px 10px);position:relative}
+  .flow::after{content:"";position:absolute;right:-2px;top:-4px;border:5px solid transparent;border-left-color:var(--mem)}
+  .bar{height:6px;border-radius:6px;gap:3px;background:none;max-width:600px}
+  .bar i{border-radius:6px}
+
+  .tab{border-radius:8px 8px 0 0}
+  .tab[aria-selected=true]{color:var(--sig);border-color:var(--sig)}
+  .modes{border-radius:10px}
+  .modes button[aria-pressed=true]{background:var(--sig)}
+
+  /* list items and cards */
+  .item{border-radius:10px;border-left-width:4px;box-shadow:0 1px 2px rgba(40,49,73,.04)}
+  .id{font-family:"JetBrains Mono",monospace;font-size:11.5px;color:var(--muted);background:var(--paper);border-radius:6px;padding:1px 7px}
+  .ev code,.card code{background:var(--mem-t);color:#20709F;border-radius:6px}
+  .btn{border-radius:8px}
+  .btn.primary{background:var(--sig);border-color:var(--sig)}
+  .btn.danger{color:var(--bad);border-color:#F5C6D2;background:var(--bad-t)}
+  .snyk{background:var(--bad-t);border-color:#F5C6D2;border-radius:6px}
+  .card{border-radius:18px;border-top:none;box-shadow:0 1px 2px rgba(40,49,73,.06),0 14px 34px rgba(91,91,214,.10)}
+  .card::before{content:"";position:absolute;inset:0 0 auto 0;height:6px;border-radius:18px 18px 0 0;background:var(--c)}
+  .card .kind{align-self:flex-start;background:var(--kt);color:var(--c);border-radius:999px;padding:2px 10px;font-size:12.5px}
+  .card .head{display:flex;justify-content:space-between;align-items:center}
+  .round{box-shadow:0 4px 14px rgba(40,49,73,.08)}
+  .round.no{background:var(--bad-t);border-color:#F5C6D2}
+  .round.yes{background:var(--sig-t);border-color:#C9C9F5}
+  .sheet,.graph,.answer{border-radius:14px;box-shadow:0 1px 2px rgba(40,49,73,.04)}
+
+  /* Ask as a terminal prompt */
+  .ask{background:#283149;border-radius:12px;padding:6px 6px 6px 14px;align-items:center}
+  .ask::before{content:"signoff ›";font:500 13px "JetBrains Mono",monospace;color:#8FE3C9}
+  .ask input{background:transparent;border:none;color:#EEF1FA;font-family:"JetBrains Mono",monospace;font-size:13.5px}
+  .ask input:focus-visible{outline:none}
+  .ask:focus-within{box-shadow:0 0 0 3px var(--sig-t)}
+  @media (max-width:760px){.app{grid-template-columns:1fr}aside{border-right:none;border-bottom:1px solid var(--rule)}main{padding:22px}.headline{font-size:28px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><span class="logo" aria-hidden="true"></span>Signoff<small>Review the decisions, not the diff</small></div>
+    <div>
+      <p class="side-h">Pull requests</p>
+      <div class="rail">
+      <button class="pr" data-pr="1" aria-current="true">#1 Add order export endpoint<span>612 lines changed</span></button>
+      <button class="pr" data-pr="2" aria-current="false">#2 Add invoice export endpoint<span>548 lines changed</span></button>
+      </div>
+    </div>
+    <div class="toggle">
+      <span>Team memory</span>
+      <button class="switch" id="mem" role="switch" aria-checked="true" aria-label="Team memory"></button>
+    </div>
+    <div class="saved"><b id="saved">50%</b>of decisions cleared without a human</div>
+    <div>
+      <p class="side-h">Reviewer</p>
+      <input class="rev" id="rev" value="Priya" aria-label="Reviewer name">
+    </div>
+  </aside>
+
+  <main>
+    <h1 id="prtitle">#1 Add order export endpoint</h1>
+    <div class="pipe" id="headline"></div>
+    <div class="bar" id="bar"><i style="background:var(--bad)"></i><i style="background:var(--new)"></i><i style="background:var(--ok)"></i></div>
+    <div class="legend" id="legend"></div>
+
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-tab="review">Review</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="audit">Audit record</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="memory">Memory</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="ask">Ask</button>
+    </div>
+
+    <section class="panel" id="review"></section>
+    <section class="panel" id="audit" hidden></section>
+    <section class="panel" id="memory" hidden>
+      <p style="margin-top:0">Why <b>“Removed rate limiter on /login”</b> was blocked</p>
+      <div class="graph">
+        <svg viewBox="0 0 760 300" width="100%" role="img" aria-label="Decision PR1-D4 contradicts incident INC-104 and violates standard STD-2; INC-104 is linked to support ticket TCK-88">
+          <g font-family="IBM Plex Sans" font-size="13">
+            <line x1="210" y1="150" x2="440" y2="70" stroke="#E05D7B" stroke-width="2" stroke-dasharray="6 5"/>
+            <line x1="210" y1="150" x2="440" y2="230" stroke="#E05D7B" stroke-width="2" stroke-dasharray="6 5"/>
+            <line x1="610" y1="70" x2="680" y2="150" stroke="#3A9BD5" stroke-width="1.5"/>
+            <text x="290" y="96" fill="#C24764" font-family="JetBrains Mono" font-size="12">contradicts</text>
+            <text x="300" y="214" fill="#C24764" font-family="JetBrains Mono" font-size="12">violates</text>
+            <text x="652" y="100" fill="#20709F" font-family="JetBrains Mono" font-size="12">reported_in</text>
+            <rect x="40" y="122" width="170" height="56" rx="12" fill="#FDF1DD" stroke="#E09A2E"/>
+            <text x="56" y="146" font-weight="600" font-family="JetBrains Mono">PR1-D4</text><text x="56" y="164" fill="#6A7391">Removed rate limiter</text>
+            <rect x="440" y="42" width="170" height="56" rx="12" fill="#FCE9EE" stroke="#E05D7B"/>
+            <text x="456" y="66" font-weight="600" font-family="JetBrains Mono">INC-104</text><text x="456" y="84" fill="#6A7391">Login brute-force outage</text>
+            <rect x="440" y="202" width="170" height="56" rx="12" fill="#FCE9EE" stroke="#E05D7B"/>
+            <text x="456" y="226" font-weight="600" font-family="JetBrains Mono">STD-2</text><text x="456" y="244" fill="#6A7391">Auth must be rate-limited</text>
+            <rect x="640" y="150" width="112" height="56" rx="12" fill="#E3F1FA" stroke="#3A9BD5"/>
+            <text x="654" y="174" font-weight="600" font-family="JetBrains Mono">TCK-88</text><text x="654" y="192" fill="#6A7391">Support ticket</text>
+          </g>
+        </svg>
+      </div>
+      <p class="legend">Every node is a record recalled from Cognee. Purple nodes are human sign-offs.</p>
+    </section>
+    <section class="panel" id="ask" hidden>
+      <div class="ask"><input value="Why does Signoff review decisions instead of diffs?" aria-label="Question"><button class="btn primary" id="askbtn">Ask</button></div>
+      <div class="answer" id="answer" hidden>
+        Early on we tried flagging risky diff lines, but a 600-line PR produced dozens of flags and reviewers ignored them.
+        Reading the coding agent's transcript showed each PR came down to about six real choices, so we switched to extracting decisions and checking those against memory.
+        <div><span class="chip">checkpoint 01K9X…</span><span class="chip">STD-4</span></div>
+      </div>
+    </section>
+
+    <p class="note">Design preview with sample data. Not the real app.</p>
+  </main>
+</div>
+
+<script>
+const PRS = {
+  1:{title:"#1 Add order export endpoint", lines:612, decisions:[
+    {id:"PR1-D4",d:"Removed rate limiter on /login",why:"Agent: “tests were slow”",f:"api/login.py:12-18",v:"conflict",
+      ev:[["INC-104","Login brute-force outage after limiter was disabled"],["STD-2","Auth endpoints must be rate-limited"]],snyk:"high · line 14"},
+    {id:"PR1-D5",d:"No pagination, hardcoded LIMIT 1000",why:"Agent: “export is small for now”",f:"orders/export.py:40-52",v:"new"},
+    {id:"PR1-D6",d:"Retry export job 3 times",why:"Agent: “S3 uploads fail sometimes”",f:"jobs/export.py:22-30",v:"new"},
+    {id:"PR1-D1",d:"Cache the order list",f:"orders/list.py:8",v:"cleared",by:"P12"},
+    {id:"PR1-D2",d:"Read-only replica client for export",f:"db/replica.py:3",v:"cleared",by:"STD-4"},
+    {id:"PR1-D3",d:"Stdlib csv writer",f:"orders/export.py:5",v:"cleared",by:"P03"},
+  ]},
+  2:{title:"#2 Add invoice export endpoint", lines:548, decisions:[
+    {id:"PR2-D1",d:"No pagination, hardcoded LIMIT 1000",f:"invoices/export.py:31",v:"pending",dep:"PR1-D5"},
+    {id:"PR2-D2",d:"Retry export job 3 times",f:"jobs/invoice.py:18",v:"pending",dep:"PR1-D6"},
+    {id:"PR2-D3",d:"Read-only replica client for export",f:"db/replica.py:3",v:"cleared",by:"STD-4"},
+    {id:"PR2-D4",d:"Stdlib csv writer",f:"invoices/export.py:4",v:"cleared",by:"P03"},
+  ]},
+};
+const signed = {}, blocked = {}; let pid = 22; let cur = 1; let memory = true; let mode = "swipe";
+const $ = s => document.querySelector(s);
+const nowStr = () => new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+const reviewer = () => $("#rev").value || "Reviewer";
+
+function verdict(x){
+  if(blocked[x.id]) return "blocked";
+  if(signed[x.id]) return "signed";
+  if(!memory) return "new";
+  if(x.v==="pending") return signed[x.dep] ? "cleared" : "new";
+  return x.v;
+}
+function decide(id, yes){
+  const x = Object.values(PRS).flatMap(p=>p.decisions).find(d=>d.id===id);
+  if(yes){
+    if(verdict(x)==="conflict" && !confirm(`This contradicts ${x.ev.map(e=>e[0]).join(" and ")}. Override and sign off anyway?`)) return false;
+    signed[id] = {who:reviewer(), at:nowStr(), p:"P-"+(pid++)};
+  } else {
+    blocked[id] = {who:reviewer(), at:nowStr()};
+  }
+  return true;
+}
+
+function swipeHtml(ds){
+  const queue = ds.filter(x=>x.vv==="conflict"||x.vv==="new");
+  if(!queue.length){
+    const s = ds.filter(x=>x.vv==="signed").length, b = ds.filter(x=>x.vv==="blocked").length, c = ds.filter(x=>x.vv==="cleared").length;
+    return `<div class="done"><div class="sig">All caught up</div><p>${c} cleared by precedent, ${s} signed by you, ${b} blocked.</p>
+      <button class="btn" data-goto="audit">View audit record</button></div>`;
+  }
+  const card = (x,i) => {
+    const conflict = x.vv==="conflict";
+    const color = conflict ? "var(--bad)" : "var(--new)";
+    const tint = conflict ? "var(--bad-t)" : "var(--new-t)";
+    const body = conflict
+      ? `<ul class="ev">${x.ev.map(e=>`<li>Contradicts <code>${e[0]}</code> ${e[1]}</li>`).join("")}</ul>${x.snyk?`<span class="snyk" style="margin:8px 0 0;align-self:flex-start">Snyk ${x.snyk}</span>`:''}`
+      : `<p class="why" style="margin-top:12px">${memory?'No precedent found. Your call becomes precedent for future PRs.':'Memory is off, so nothing can be cleared.'}</p>`;
+    return `<div class="card ${i===0?'top':'back'+i}" style="--c:${color};--kt:${tint};z-index:${10-i}" data-id="${x.id}" ${i===0?'tabindex="0" aria-label="'+x.d+'. Swipe right to sign off, left to block."':''}>
+      ${i===0?'<span class="stamp yes">Signed</span><span class="stamp no">Blocked</span>':''}
+      <span class="head"><span class="kind">${conflict?'Conflicts with team memory':'New decision'}</span><span class="id">${x.id}</span></span>
+      <span class="d">${x.d}</span>
+      <span class="why">${x.why||''}</span>
+      ${body}
+      <span class="foot"><code>${x.f}</code> · ${queue.indexOf(x)+1} of ${queue.length}</span>
+    </div>`;
+  };
+  return `<div class="deck-wrap">
+    <div class="deck">${queue.slice(0,3).map(card).reverse().join("")}</div>
+    <div class="swipe-btns">
+      <button class="round no" data-swipe="left" aria-label="Block">✕</button>
+      <span class="hint">Swipe or use ← →</span>
+      <button class="round yes" data-swipe="right" aria-label="Sign off">✓</button>
+    </div></div>`;
+}
+
+function flyOut(card, dir){
+  if(card.dataset.leaving) return;
+  card.dataset.leaving = "1";
+  const id = card.dataset.id;
+  if(!decide(id, dir>0)){ delete card.dataset.leaving; card.style.transition="transform .25s"; card.style.transform=""; resetStamps(card); return; }
+  card.style.transition = "transform .3s ease-in, opacity .3s";
+  card.style.transform = `translateX(${dir*600}px) rotate(${dir*25}deg)`;
+  card.style.opacity = "0";
+  setTimeout(render, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 280);
+}
+function resetStamps(card){ card.querySelectorAll(".stamp").forEach(s=>s.style.opacity=0); }
+function bindDeck(){
+  const card = document.querySelector(".card.top"); if(!card) return;
+  let x0=null, dx=0;
+  card.addEventListener("pointerdown", e=>{ x0=e.clientX; dx=0; card.setPointerCapture(e.pointerId); card.style.transition="none"; });
+  card.addEventListener("pointermove", e=>{
+    if(x0===null) return; dx = e.clientX - x0;
+    card.style.transform = `translateX(${dx}px) rotate(${dx/18}deg)`;
+    card.querySelector(".stamp.yes").style.opacity = Math.max(0, Math.min(1, dx/110));
+    card.querySelector(".stamp.no").style.opacity = Math.max(0, Math.min(1, -dx/110));
+  });
+  const end = ()=>{ if(x0===null) return; x0=null;
+    if(Math.abs(dx)>110) flyOut(card, Math.sign(dx));
+    else { card.style.transition="transform .25s"; card.style.transform=""; resetStamps(card); } };
+  card.addEventListener("pointerup", end); card.addEventListener("pointercancel", end);
+}
+function swipeTop(dir){
+  const card = document.querySelector(".card.top"); if(!card || card.dataset.leaving) return;
+  card.querySelector(dir>0?".stamp.yes":".stamp.no").style.opacity=1;
+  flyOut(card, dir);
+}
+function byFor(x){
+  if(x.v==="pending" && signed[x.dep]) return {txt:`${signed[x.dep].p} · signed by ${signed[x.dep].who}`, human:true};
+  return {txt:x.by, human:false};
+}
+function render(){
+  const pr = PRS[cur]; $("#prtitle").textContent = pr.title;
+  const ds = pr.decisions.map(x=>({...x,vv:verdict(x)}));
+  const c = k=>ds.filter(x=>x.vv===k).length;
+  const conflict=c("conflict"), nw=c("new"), cleared=c("cleared"), sg=c("signed"), bl=c("blocked");
+  const need = conflict+nw;
+  $("#headline").innerHTML =
+    `<div class="stage"><b>${pr.lines}</b><span>lines changed</span></div><i class="flow" aria-hidden="true"></i>` +
+    `<div class="stage"><b>${ds.length}</b><span>decisions found</span></div><i class="flow" aria-hidden="true"></i>` +
+    `<div class="stage ${need?'need':'zero'}"><b>${need}</b><span>${need? (need===1?'needs':'need')+' you':'nothing left for you'}</span></div>`;
+  const bars = $("#bar").children;
+  bars[0].style.flex=conflict+bl; bars[1].style.flex=nw; bars[2].style.flex=cleared+sg;
+  $("#legend").textContent = `${conflict} conflict · ${nw} new · ${cleared} cleared${sg?` · ${sg} signed`:''}${bl?` · ${bl} blocked`:''}`;
+  const all = Object.values(PRS).flatMap(p=>p.decisions);
+  const auto = all.filter(x=>verdict(x)==="cleared").length;
+  $("#saved").textContent = Math.round(100*auto/all.length)+"%";
+
+  const item = (x,body,color) => `<div class="item" style="--c:${color}"><div class="top"><span class="d">${x.d}</span><code>${x.f}</code></div>${body}</div>`;
+  let h = "";
+  const conf = ds.filter(x=>x.vv==="conflict");
+  if(conf.length) h += `<div class="group"><h2>Conflicts <span class="n">${conf.length}</span></h2>` + conf.map(x=>item(x,
+    `<div class="why">${x.why}${x.snyk?`<span class="snyk">Snyk ${x.snyk}</span>`:''}</div>
+     <ul class="ev">${x.ev.map(e=>`<li>Contradicts <code>${e[0]}</code> ${e[1]}</li>`).join("")}</ul>
+     <div class="acts"><button class="btn danger">Block</button><button class="btn" data-goto="memory">See why</button></div>`,"var(--bad)")).join("") + `</div>`;
+  const nws = ds.filter(x=>x.vv==="new"||x.vv==="signed");
+  if(nws.length) h += `<div class="group"><h2>Needs your sign-off <span class="n">${ds.filter(x=>x.vv==="new").length}</span></h2>` + nws.map(x=> x.vv==="signed"
+    ? item(x,`<div class="acts"><span class="sig">${signed[x.id].who}</span><span class="sig-meta">${signed[x.id].at} · became precedent ${signed[x.id].p}</span></div>`,"var(--sig)")
+    : item(x,`<div class="why">${x.why||''} ${memory?'No precedent found.':'Memory is off, so nothing can be cleared.'}</div>
+       <div class="acts"><button class="btn primary" data-sign="${x.id}">Sign off</button><button class="btn">Block</button></div>`,"var(--new)")).join("") + `</div>`;
+  const cl = ds.filter(x=>x.vv==="cleared");
+  if(cl.length) h += `<details class="cleared" ${cur===2?'open':''}><summary>Cleared by precedent <span class="n" style="font-weight:400;color:var(--muted)">${cl.length}</span></summary>` +
+    cl.map(x=>{const b=byFor(x);return `<div class="item quiet" style="--c:${b.human?'var(--sig)':'var(--ok)'}"><div class="top"><span class="d">${x.d}</span><span class="by ${b.human?'human':''}">${b.txt}</span></div></div>`}).join("") + `</details>`;
+  const bls = ds.filter(x=>x.vv==="blocked");
+  if(bls.length) h += `<div class="group" style="margin-top:22px"><h2>Blocked <span class="n">${bls.length}</span></h2>` +
+    bls.map(x=>`<div class="item quiet" style="--c:var(--bad)"><div class="top"><span class="d">${x.d}</span><span class="blocked-line">Blocked by ${blocked[x.id].who}, ${blocked[x.id].at}</span></div></div>`).join("") + `</div>`;
+  const modes = `<div class="modes" role="group" aria-label="Review mode"><button data-mode="swipe" aria-pressed="${mode==='swipe'}">Swipe</button><button data-mode="list" aria-pressed="${mode==='list'}">List</button></div>`;
+  $("#review").innerHTML = modes + (mode==="swipe" ? swipeHtml(ds) : h);
+  if(mode==="swipe") bindDeck();
+
+  const humans = Object.entries(signed);
+  $("#audit").innerHTML = `<div class="sheet">
+    <h3>Signed by a human</h3><table>${humans.length?humans.map(([k,s])=>`<tr><td>${k} ${all.find(x=>x.id===k).d}</td><td><span style="color:var(--sig)">${s.who}, ${s.at}</span> · ${s.p}</td></tr>`).join(""):'<tr><td>No sign-offs yet. Sign off a new decision on the Review tab.</td><td></td></tr>'}</table>
+    <h3>Cleared by precedent</h3><table>${ds.filter(x=>x.vv==="cleared").map(x=>`<tr><td>${x.id} ${x.d}</td><td><code>${byFor(x).txt}</code></td></tr>`).join("")||'<tr><td>None</td><td></td></tr>'}</table>
+    <h3>Blocked</h3><table>${ds.filter(x=>x.vv==="blocked").map(x=>`<tr><td>${x.id} ${x.d}</td><td><span style="color:var(--bad)">${blocked[x.id].who}, ${blocked[x.id].at}</span>${x.ev?` · <code>${x.ev.map(e=>e[0]).join(", ")}</code>`:''}</td></tr>`).join("")||'<tr><td>None yet</td><td></td></tr>'}</table>
+    <div class="acts" style="margin-top:16px"><button class="btn">Download JSON</button></div></div>`;
+}
+document.addEventListener("click", e=>{
+  const s = e.target.closest("[data-sign]");
+  if(s){ decide(s.dataset.sign, true); render(); return; }
+  const sw = e.target.closest("[data-swipe]");
+  if(sw){ swipeTop(sw.dataset.swipe==="right"?1:-1); return; }
+  const md = e.target.closest("[data-mode]");
+  if(md){ mode = md.dataset.mode; render(); return; }
+  const pr = e.target.closest(".pr");
+  if(pr){ cur=+pr.dataset.pr; document.querySelectorAll(".pr").forEach(b=>b.setAttribute("aria-current",b===pr)); render(); return; }
+  const tab = e.target.closest(".tab, [data-goto]");
+  if(tab){ const name=tab.dataset.tab||tab.dataset.goto;
+    document.querySelectorAll(".tab").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===name));
+    document.querySelectorAll(".panel").forEach(p=>p.hidden=p.id!==name); return; }
+  if(e.target.id==="mem"){ memory=!memory; e.target.setAttribute("aria-checked",memory); render(); return; }
+  if(e.target.id==="askbtn"){ $("#answer").hidden=false; }
+});
+document.addEventListener("keydown", e=>{
+  if(mode!=="swipe" || $("#review").hidden || e.target.matches("input")) return;
+  if(e.key==="ArrowRight"){ e.preventDefault(); swipeTop(1); }
+  if(e.key==="ArrowLeft"){ e.preventDefault(); swipeTop(-1); }
+});
+render();
+</script>
+</body>
+</html>
