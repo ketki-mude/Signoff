@@ -88,7 +88,7 @@ comes out 4 of 4 cleared, with no human time.
 | Tool | Features we use | Role in Signoff |
 |---|---|---|
 | **Cognee** | `remember`, `recall` (chunks, ranked across datasets), `improve`, graph completion, per-dataset knowledge graphs, on-disk storage | Load-bearing team memory. Every `check()` recalls live; nothing is precomputed. Five datasets (`incidents`, `tickets`, `standards`, `signoffs`, `checkpoints`), every item stored with its ID so evidence traces to a source. Sign-offs are written back and the graph refined. Memory survives restarts. |
-| **Entire** | `entire checkpoint explain --full`, `--json` metadata, commit ↔ checkpoint trailers | The input: decisions come from the agent's checkpoint, not from the diff. Signoff was built with Entire on: every milestone commit links to its checkpoint, and one of our own checkpoints is loaded into Cognee, so Signoff can explain how it was built. |
+| **Entire** | `entire checkpoint explain --full`, `--json` metadata, `entire search` (semantic search over checkpoints and commits), `entire why` (the commit and checkpoint behind a line), commit ↔ checkpoint trailers | The input: decisions come from the agent's checkpoint, not from the diff. `ask()` adds the agent sessions that Entire search finds to its sources, and `why <file>:<line>` traces a line of code to its commit and checkpoint, then recalls what Cognee remembers about that checkpoint. Signoff was built with Entire on: every milestone commit links to its checkpoint, and one of our own checkpoints is in Cognee, so Signoff can explain how it was built. |
 | **Snyk** | Snyk Code (SARIF), Snyk Open Source, AI-BOM, `snyk monitor` | Findings feed the verdicts: a high finding blocks clearing. The repo itself is scanned (Snyk Code: 0 issues) and tracked in the Snyk dashboard; see [SECURITY.md](SECURITY.md). |
 | **Hotdata** | REST API: workspaces, databases, CSV `append` loads, SQL `query` with `date_trunc` | Stores one row per review and computes the weekly trend with SQL. Numbers only: metrics are never read when deciding a verdict. Local SQLite mirror when offline. |
 | **AIsa** | OpenAI-compatible gateway (`https://api.aisa.one/v1`, chat completions with JSON mode) | With `AISA_API_KEY` set, Signoff's own LLM calls (extracting decisions, verdicts, answers) go through AIsa first. If AIsa refuses (no balance, rate limit, outage), Signoff falls back to OpenAI and the review output says which provider answered. Cognee stays on OpenAI, because its stored embeddings come from OpenAI. |
@@ -130,7 +130,7 @@ The last row is our two live reviews of PR #1 and PR #2 after the sign-offs.
 - Snyk findings in verdicts; Snyk scans of this repo.
 - Audit record as Markdown, labelled as change-review evidence that supports SOC 2 CC8.1.
 - Review metrics in Hotdata with a weekly trend.
-- 112 pytest tests; Cognee, the LLM and Hotdata are faked, so the tests need no network.
+- 119 pytest tests; Cognee, the LLM and Hotdata are faked, so the tests need no network.
 - Streamlit UI (`app.py`, `ui/`) on the same contract.
 
 **Out of scope for the hackathon**
@@ -148,7 +148,20 @@ The last row is our two live reviews of PR #1 and PR #2 after the sign-offs.
 verdict prompt read a precedent as approval for one endpoint only. We changed it so a precedent approves a
 pattern, then checked both ways: PR #2 became 4 of 4 cleared, and without the precedents PR #1's D5 and D6
 are still `new`. An excerpt of this checkpoint is in Cognee's `checkpoints` dataset, so
-`ask "How was Signoff built…"` cites it.
+`ask "How was Signoff built…"` cites it, and Entire search ranks it first for "how does a precedent clear a
+decision". `why signoff/verdicts.py:20` traces the pattern rule in the verdict prompt back to this checkpoint:
+
+```
+$ python -m signoff.cli why signoff/verdicts.py:20
+signoff/verdicts.py:20  A precedent approves a pattern: it also covers the same choice applied to another endpoint,
+
+Commit      5c062352  M4: sign_off() saves human approvals to Cognee as precedents
+Checkpoint  01M9XX43SSQ739476V48656JWB  (Claude Code, claude-opus-5-5, 2026-12-15T22:28:13Z)
+Team memory (live Cognee recall):
+  01M9XX43SSQ739476V48656JWB   [checkpoint] Entire checkpoint 01M9XX43SSQ739476V48656JWB: how Signoff decides that
+  P-14                         [precedent] Retry the export job up to three times when it fails.
+  P-13                         [precedent] Limit each export query to 1,000 orders without pagination.
+```
 
 Each milestone has its own checkpoint, listed in the `Entire-Checkpoint` trailer of its commit.
 
@@ -177,6 +190,7 @@ python -m signoff.cli review --pr 2           # new process, same memory: 4 of 4
 python -m signoff.cli audit --pr 1 --markdown audit_pr1.md
 python -m signoff.cli graph --decision PR1-D4
 python -m signoff.cli ask "Why can't we remove the rate limiter on /login?"
+python -m signoff.cli why signoff/verdicts.py:20   # Entire: commit + checkpoint behind a line; Cognee: what memory holds on it
 python -m signoff.cli metrics                 # weekly trend from Hotdata
 ```
 

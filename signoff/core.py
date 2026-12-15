@@ -387,7 +387,24 @@ def ask(question: str) -> Answer:
     result = llm.chat_json(ASK_PROMPT, f"Question: {question}\n\n{material}", _AskResult)
     recalled = {i.id: i for i in items}
     sources = [Source(type=recalled[s].type, id=s) for s in dict.fromkeys(result.source_ids) if s in recalled]
+    # Entire's search adds the agent sessions behind the answer: real checkpoint IDs, never invented.
+    for hit in entire_io.search(question):
+        if all(s.id != hit["checkpoint"] for s in sources):
+            sources.append(Source(type="checkpoint", id=hit["checkpoint"]))
     return Answer(answer=result.answer.strip(), sources=sources)
+
+
+def why(target: str) -> dict:
+    """Why a line of this repo exists: Entire names the commit, checkpoint, agent and model,
+    and live Cognee recall adds what team memory holds about that checkpoint."""
+    info = entire_io.why(target)
+    info["memory"] = []
+    if info.get("checkpoint_id"):
+        query = f"Entire checkpoint {info['checkpoint_id']}: {info.get('content') or ''}"
+        info["memory"] = [{"id": i.id, "type": i.type, "title": i.title}
+                          for i in team_memory.recall(query, top_k=3)]
+        info["commit_subject"] = entire_io.commit_for_checkpoint(info["checkpoint_id"])[1]
+    return info
 
 
 # --- metrics ------------------------------------------------------------------

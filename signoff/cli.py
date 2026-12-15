@@ -36,7 +36,23 @@ def _ask(args: argparse.Namespace) -> None:
     question = " ".join(args.question)
     result = core.ask(question)
     print(f"Q: {question}\n\n{result.answer}\n")
-    print("Sources (from Cognee): " + (", ".join(f"{s.id} [{s.type}]" for s in result.sources) or "none"))
+    print("Sources (Cognee recall + Entire search): "
+          + (", ".join(f"{s.id} [{s.type}]" for s in result.sources) or "none"))
+
+
+def _why(args: argparse.Namespace) -> None:
+    from signoff import core
+
+    info = core.why(args.target)
+    print(f"{info['file']}:{info.get('line_number')}  {str(info.get('content') or '').strip()[:100]}\n")
+    if not info.get("checkpoint_id"):
+        print(f"No Entire checkpoint behind this line (status: {info.get('status') or 'unknown'}).")
+        return
+    print(f"Commit      {info.get('short_commit_sha')}  {info.get('commit_subject') or ''}")
+    print(f"Checkpoint  {info['checkpoint_id']}  ({info.get('agent')}, {info.get('model')}, {info.get('author_time')})")
+    print("Team memory (live Cognee recall):")
+    for m in info["memory"]:
+        print(f"  {m['id']:<28} [{m['type']}] {m['title'][:70]}")
 
 
 def _extract(args: argparse.Namespace) -> None:
@@ -173,6 +189,9 @@ def main(argv: list[str] | None = None) -> int:
     gr = sub.add_parser("graph", help="decision -> evidence -> related items")
     gr.add_argument("--decision", required=True)
     gr.set_defaults(func=_graph)
+    wh = sub.add_parser("why", help="why a line exists: Entire checkpoint behind it + Cognee memory about it")
+    wh.add_argument("target", help="file:line in this repo, e.g. signoff/verdicts.py:20")
+    wh.set_defaults(func=_why)
     me = sub.add_parser("metrics", help="logged reviews and the share cleared without a human (Hotdata)")
     me.add_argument("--reset", action="store_true", help="clear the review log (demo reset)")
     me.add_argument("--load-sample", action="store_true",

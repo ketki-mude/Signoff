@@ -132,6 +132,11 @@ All config from .env (gitignored). Provide .env.example with names only.
   (`memory.stored_items`), so the audit trail lives in Cognee, not in a local file. ~50 s per sign-off.
 - A precedent approves a pattern: the verdict prompt says the same choice on another endpoint/entity is
   covered, a different choice in the same area is not. Verified both ways on D5/D6.
+- Entire search and why (`entire_io.search`, `entire_io.why`): `ask()` appends checkpoints found by
+  `entire search --json --compact --types checkpoints,commits -- <question>` to its sources (commit hits mapped to
+  checkpoints by trailer; best effort, [] when not logged in). `core.why("file:line")` runs `entire why --json`
+  (target validated to a file inside the repo; the raw `prompt` field is never passed on) and recalls Cognee memory
+  about that checkpoint. CLI: `python -m signoff.cli why signoff/verdicts.py:20`. Tests stub search in conftest.
 - Self-knowledge (stretch): `data/checkpoints/checkpoint_<id>.md` holds an excerpt of our decision checkpoint
   01M9XX43SSQ739476V48656JWB (ID on the first line), loaded with `python -m signoff.cli load --dataset checkpoints`
   (reloads one dataset, keeps sign-offs). Excerpts are hand-written from `entire checkpoint explain` (default view,
