@@ -62,10 +62,11 @@ def _review(args: argparse.Namespace) -> None:
     results = core.check(core.extract(pr.checkpoint), memory=not args.no_memory)
     mode = "memory OFF" if args.no_memory else "memory ON (live Cognee recall)"
     print(f"PR #{pr.pr_id} {pr.title}: {pr.lines_changed} lines, {len(results)} decisions, {mode}\n")
-    print(f"{'ID':<8} {'VERDICT':<9} {'EVIDENCE':<22} DECISION")
+    print(f"{'ID':<8} {'VERDICT':<9} {'EVIDENCE':<22} {'SNYK':<7} DECISION")
     for v in results:
         evidence = ", ".join(e.id for e in v.evidence) or "-"
-        print(f"{v.id:<8} {v.verdict:<9} {evidence:<22} {v.decision}")
+        snyk = v.snyk.severity if v.snyk else "-"
+        print(f"{v.id:<8} {v.verdict:<9} {evidence:<22} {snyk:<7} {v.decision}")
     counts = {k: sum(1 for v in results if v.verdict == k) for k in ("cleared", "conflict", "new")}
     print(f"\n{counts['cleared']} cleared, {counts['conflict']} conflict, {counts['new']} new: "
           f"a human signs off {counts['new']} of {len(results)} decisions.")

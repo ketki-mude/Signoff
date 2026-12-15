@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field
 
-from signoff import entire_io, llm, verdicts
+from signoff import entire_io, llm, snyk_io, verdicts
 from signoff import memory as team_memory
 from signoff.config import CACHE_DIR
 from signoff.memory import MemoryItem
@@ -122,7 +122,9 @@ def extract(checkpoint_id: str, refresh: bool = False) -> list[Decision]:
 
 
 def _snyk_for(decision: Decision) -> SnykFinding | None:
-    return None  # filled in by M7 (Snyk findings mapped to the decision's lines)
+    """The Snyk finding on this decision's lines (from the PR's Snyk scan), if any."""
+    pr = pr_for_checkpoint(decision.checkpoint)
+    return snyk_io.match(decision, snyk_io.findings_for_pr(pr.pr_id)) if pr else None
 
 
 def check(decisions: list[Decision], memory: bool = True) -> list[Verdict]:

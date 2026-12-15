@@ -130,6 +130,11 @@ All config from .env (gitignored). Provide .env.example with names only.
   01M9XX43SSQ739476V48656JWB (ID on the first line), loaded with `python -m signoff.cli load --dataset checkpoints`
   (reloads one dataset, keeps sign-offs). Excerpts are hand-written from `entire checkpoint explain` (default view,
   checked for secrets); never copy from `--full`, which still holds a pasted key. Checkpoints can never clear or block.
+- Snyk (`signoff/snyk_io.py`): SARIF from `snyk code test --json` (or the fixture prs.json names in `"snyk"`)
+  is mapped to decisions by file + line range; highest severity wins; high/critical can never be cleared.
+  PR #1's fixture is labelled sample data. Dependency scan: 17 known issues, all transitive via cognee and
+  streamlit-agraph; gunicorn's fix (27) is blocked by cognee's `gunicorn<24` pin, and we never run gunicorn.
+  Snyk Code (SAST) must be enabled at org level (Settings → Snyk Code), not group level.
 - Graph per dataset can be read with `cognee.modules.graph.methods.get_formatted_graph_data(dataset_id, user)`
   (use this for `graph()` in M5).
 - `Verdict.precedent_id` = the precedent created when a human signed this decision off (null otherwise).
