@@ -223,25 +223,39 @@ def _distance(item: MemoryItem) -> float:
     return item.score if item.score is not None else float("inf")
 
 
-async def _recall(query: str, datasets: list[str] | None, top_k: int) -> list[MemoryItem]:
+async def _recall_many(queries: list[str], datasets: list[str] | None, top_k: int) -> list[list[MemoryItem]]:
     cognee = _cognee()
     from cognee import SearchType
 
     wanted = [d for d in (datasets or list(SOURCES)) if d in SOURCES]
-    names = [d for d in wanted if d in await _existing_datasets(cognee)]
-    if not names:
-        return []
-    # Cognee returns up to top_k per dataset; rank_results merges and re-cuts globally.
-    results = await cognee.recall(query, query_type=SearchType.CHUNKS, datasets=names, top_k=top_k)
-    return rank_results(results, top_k)
+    existing = await _existing_datasets(cognee)
+    names = [d for d in wanted if d in existing]
+    out: list[list[MemoryItem]] = []
+    for query in queries:
+        if not names:
+            out.append([])
+            continue
+        # Cognee returns up to top_k per dataset; rank_results merges and re-cuts globally.
+        results = await cognee.recall(query, query_type=SearchType.CHUNKS, datasets=names, top_k=top_k)
+        out.append(rank_results(results, top_k))
+    return out
+
+
+async def _recall(query: str, datasets: list[str] | None, top_k: int) -> list[MemoryItem]:
+    return (await _recall_many([query], datasets, top_k))[0]
 
 
 def recall(query: str, datasets: list[str] | None = None, top_k: int = 5) -> list[MemoryItem]:
     """Live Cognee recall: stored items (with IDs) closest to the query, best first."""
-    if not (query or "").strip():
+    return recall_many([query], datasets, top_k)[0]
+
+
+def recall_many(queries: list[str], datasets: list[str] | None = None, top_k: int = 5) -> list[list[MemoryItem]]:
+    """Live Cognee recall for several queries in one Cognee session (one list per query)."""
+    if not queries or any(not (q or "").strip() for q in queries):
         raise SignoffError("Recall needs a non-empty query.")
     _require_key()
-    return _run(_recall(query, datasets, top_k), "recall")
+    return _run(_recall_many(queries, datasets, top_k), "recall")
 
 
 async def _answer(question: str, datasets: list[str] | None) -> tuple[list[tuple[str, str]], list[MemoryItem]]:

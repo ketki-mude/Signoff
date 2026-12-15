@@ -3,6 +3,7 @@
     python -m signoff.cli load                 reset Cognee memory to the seed files in data/
     python -m signoff.cli ask "<question>"     answer from Cognee memory, with sources
     python -m signoff.cli extract --pr 1       decisions in a PR's Entire checkpoint
+    python -m signoff.cli review --pr 1 [--no-memory]   verdict per decision
 """
 
 from __future__ import annotations
@@ -56,6 +57,22 @@ def _extract(args: argparse.Namespace) -> None:
         print(f"{'':<8} files: {', '.join(d.files) or '-'}\n")
 
 
+def _review(args: argparse.Namespace) -> None:
+    from signoff import core
+
+    pr = core.get_pr(args.pr)
+    results = core.check(core.extract(pr.checkpoint), memory=not args.no_memory)
+    mode = "memory OFF" if args.no_memory else "memory ON (live Cognee recall)"
+    print(f"PR #{pr.pr_id} {pr.title}: {pr.lines_changed} lines, {len(results)} decisions, {mode}\n")
+    print(f"{'ID':<8} {'VERDICT':<9} {'EVIDENCE':<22} DECISION")
+    for v in results:
+        evidence = ", ".join(e.id for e in v.evidence) or "-"
+        print(f"{v.id:<8} {v.verdict:<9} {evidence:<22} {v.decision}")
+    counts = {k: sum(1 for v in results if v.verdict == k) for k in ("cleared", "conflict", "new")}
+    print(f"\n{counts['cleared']} cleared, {counts['conflict']} conflict, {counts['new']} new: "
+          f"a human signs off {counts['new']} of {len(results)} decisions.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m signoff.cli", description="Signoff backend CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -70,6 +87,11 @@ def main(argv: list[str] | None = None) -> int:
     target.add_argument("--checkpoint", help="Entire checkpoint ID")
     ext.add_argument("--refresh", action="store_true", help="ignore the cached result")
     ext.set_defaults(func=_extract)
+
+    rev = sub.add_parser("review", help="check a PR's decisions against team memory")
+    rev.add_argument("--pr", type=int, required=True)
+    rev.add_argument("--no-memory", action="store_true", help="skip Cognee: every decision is new")
+    rev.set_defaults(func=_review)
 
     args = parser.parse_args(argv)
     try:

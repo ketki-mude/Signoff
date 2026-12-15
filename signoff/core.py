@@ -1,6 +1,6 @@
 """Signoff backend: implements the Contract in CLAUDE.md. The UI imports only this module.
 
-Implemented so far: list_prs, extract. check, sign_off, audit, graph, metrics and ask follow.
+Implemented so far: list_prs, extract, check. sign_off, audit, graph, metrics and ask follow.
 """
 
 from __future__ import annotations
@@ -8,12 +8,16 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 from pydantic import BaseModel, Field
 
-from signoff import entire_io, llm
+from signoff import entire_io, llm, verdicts
+from signoff import memory as team_memory
 from signoff.config import CACHE_DIR
-from signoff.models import Decision, PRSummary, SignoffError, require_checkpoint_id
+from signoff.models import Decision, PRSummary, SignoffError, SnykFinding, Verdict, require_checkpoint_id
+
+RECALL_TOP_K = 6
 
 EXTRACT_CACHE_DIR = CACHE_DIR / "extract"
 EXTRACT_VERSION = 1  # bump when the extract prompt changes, to invalidate cached results
@@ -110,3 +114,31 @@ def extract(checkpoint_id: str, refresh: bool = False) -> list[Decision]:
                    encoding="utf-8")
     tmp.replace(cache_file)
     return decisions
+
+
+def _snyk_for(decision: Decision) -> SnykFinding | None:
+    return None  # filled in by M7 (Snyk findings mapped to the decision's lines)
+
+
+def check(decisions: list[Decision], memory: bool = True) -> list[Verdict]:
+    """Verdict per decision. With memory, every call recalls live from Cognee (never cached).
+
+    memory=False skips Cognee entirely: no evidence, so every decision is "new".
+    """
+    decisions = [d if isinstance(d, Decision) else Decision.model_validate(d) for d in decisions]
+    if not memory:
+        return [Verdict(**d.model_dump(), verdict="new", evidence=[], snyk=_snyk_for(d)) for d in decisions]
+    if not decisions:
+        return []
+
+    recalled = team_memory.recall_many([verdicts.recall_query(d) for d in decisions], top_k=RECALL_TOP_K)
+
+    def judge(pair: tuple[Decision, list]) -> Verdict:
+        decision, items = pair
+        raw = llm.chat_json(verdicts.VERDICT_PROMPT, verdicts.prompt_for(decision, items), verdicts.LLMVerdict)
+        snyk = _snyk_for(decision)
+        verdict, evidence = verdicts.apply_rules(raw, items, snyk)
+        return Verdict(**decision.model_dump(), verdict=verdict, evidence=evidence, snyk=snyk)
+
+    with ThreadPoolExecutor(max_workers=min(6, len(decisions))) as pool:
+        return list(pool.map(judge, zip(decisions, recalled)))

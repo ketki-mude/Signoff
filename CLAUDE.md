@@ -116,6 +116,10 @@ All config from .env (gitignored). Provide .env.example with names only.
   temperature 0, dropped automatically if a model rejects it; JSON validated with pydantic, one retry.
 - `extract()` caches in `.cache/extract/<id>.json`, keyed by transcript SHA-256 + `EXTRACT_VERSION`
   (bump it when the prompt changes). The checkpoint's author line (name/email) is stripped before the LLM.
+- `check()` (core.py): one live `memory.recall_many` per call (one query per decision, one Cognee session),
+  then one LLM verdict per decision in parallel. `verdicts.apply_rules` enforces the Verdict rules in code:
+  IDs not in the recall are dropped; cleared needs a precedent/standard; conflict needs an incident/standard;
+  a high/critical Snyk finding turns cleared into conflict; new carries no evidence.
 - Graph per dataset can be read with `cognee.modules.graph.methods.get_formatted_graph_data(dataset_id, user)`
   (use this for `graph()` in M5).
 - `Verdict.precedent_id` = the precedent created when a human signed this decision off (null otherwise).
