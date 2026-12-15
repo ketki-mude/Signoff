@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 980" width="1600" height="980" role="img" aria-labelledby="t d">
+  <title id="t">How a review flows in Signoff</title>
+  <desc id="d">An AI-written pull request's Entire checkpoint is read, decisions are extracted and checked against Cognee team memory and Snyk findings. Each decision is cleared, in conflict, or new. A person signs off only new decisions, which are saved back to Cognee as precedent. Every verdict goes to the audit record and every review is logged to Hotdata.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#283A97"/>
+    </marker>
+    <marker id="ahy" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#F2C85B"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .title { font-size: 34px; font-weight: 700; fill: #1F2A7A; }
+      .sub { font-size: 18px; fill: #3B4470; }
+      .h-w { font-size: 21px; font-weight: 700; fill: #FFFFFF; }
+      .h-n { font-size: 21px; font-weight: 700; fill: #1F2A7A; }
+      .b-w { font-size: 15px; fill: #DCE3FA; }
+      .b-n { font-size: 15px; fill: #1F2A7A; }
+      .pill { font-size: 15px; font-weight: 700; fill: #1F2A7A; }
+      .lbl { font-size: 13px; font-style: italic; fill: #3B4470; }
+      .note { font-size: 14px; fill: #3B4470; }
+      .navy { fill: #283A97; }
+      .yellow { fill: #F2C85B; }
+      .white { fill: #FFFFFF; stroke: #283A97; stroke-width: 3; }
+      .flow { fill: none; stroke: #283A97; stroke-width: 2.5; stroke-dasharray: 7 6; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1600" height="980" rx="30" fill="#EEF2FB"/>
+  <text class="title" x="60" y="72">How a review flows</text>
+  <text class="sub" x="60" y="106">Read the decisions, not the diff · check each one against team memory · a person signs off only what is new</text>
+
+  <!-- agent's reason, kept in the session -->
+  <rect class="white" x="255" y="150" width="290" height="104" rx="18"/>
+  <text class="b-n" x="400" y="186" text-anchor="middle" font-style="italic" font-size="16">“Removed the rate limiter on</text>
+  <text class="b-n" x="400" y="210" text-anchor="middle" font-style="italic" font-size="16">/login: tests were slow.”</text>
+  <text class="lbl" x="400" y="238" text-anchor="middle">the agent's own reason</text>
+  <path class="flow" d="M390 254 V396" marker-end="url(#ah)"/>
+  <text class="lbl" x="400" y="335">kept in the session</text>
+
+  <!-- Snyk -->
+  <rect class="white" x="760" y="150" width="340" height="112" rx="18"/>
+  <text class="h-n" x="930" y="186" text-anchor="middle">Snyk findings</text>
+  <text class="b-n" x="930" y="213" text-anchor="middle">mapped to decisions by file + line</text>
+  <text class="b-n" x="930" y="237" text-anchor="middle">high or critical: never cleared</text>
+  <path class="flow" d="M930 262 V396" marker-end="url(#ah)"/>
+  <text class="lbl" x="940" y="335">findings</text>
+
+  <!-- Audit record -->
+  <rect class="white" x="1160" y="150" width="380" height="112" rx="18"/>
+  <text class="h-n" x="1350" y="186" text-anchor="middle">Audit record</text>
+  <text class="b-n" x="1350" y="213" text-anchor="middle">what a person approved · what precedent</text>
+  <text class="b-n" x="1350" y="237" text-anchor="middle">cleared · what is blocked (SOC 2 CC8.1)</text>
+  <path class="flow" d="M1350 356 V266" marker-end="url(#ah)"/>
+  <text class="lbl" x="1360" y="318">every verdict, with evidence</text>
+
+  <!-- main row -->
+  <rect class="yellow" x="60" y="400" width="170" height="110" rx="18"/>
+  <text class="h-n" x="145" y="443" text-anchor="middle">Pull request</text>
+  <text class="b-n" x="145" y="469" text-anchor="middle">612 lines written</text>
+  <text class="b-n" x="145" y="490" text-anchor="middle">by a coding agent</text>
+
+  <rect class="navy" x="280" y="400" width="220" height="110" rx="18"/>
+  <text class="h-w" x="390" y="443" text-anchor="middle" font-size="20">Entire checkpoint</text>
+  <text class="b-w" x="390" y="469" text-anchor="middle">the agent's session,</text>
+  <text class="b-w" x="390" y="490" text-anchor="middle">with its reasons</text>
+
+  <rect class="navy" x="550" y="400" width="220" height="110" rx="18"/>
+  <text class="h-w" x="660" y="443" text-anchor="middle" font-size="23">Extract</text>
+  <text class="b-w" x="660" y="469" text-anchor="middle">~6 decisions, each with</text>
+  <text class="b-w" x="660" y="490" text-anchor="middle">reason, files and lines</text>
+
+  <rect class="navy" x="820" y="400" width="220" height="110" rx="18"/>
+  <text class="h-w" x="930" y="443" text-anchor="middle" font-size="23">Check</text>
+  <text class="b-w" x="930" y="469" text-anchor="middle">live recall + LLM verdict,</text>
+  <text class="b-w" x="930" y="490" text-anchor="middle">rules enforced in code</text>
+
+  <path class="flow" d="M232 455 H272" marker-end="url(#ahy)"/>
+  <path class="flow" d="M502 455 H542" marker-end="url(#ahy)"/>
+  <path class="flow" d="M772 455 H812" marker-end="url(#ahy)"/>
+
+  <!-- verdicts -->
+  <rect class="yellow" x="1110" y="360" width="430" height="50" rx="14"/>
+  <text class="pill" x="1130" y="391">cleared <tspan font-weight="400">· a precedent or standard supports it</tspan></text>
+  <rect class="yellow" x="1110" y="430" width="430" height="50" rx="14"/>
+  <text class="pill" x="1130" y="461">conflict <tspan font-weight="400">· an incident or standard contradicts it</tspan></text>
+  <rect class="white" x="1110" y="500" width="430" height="50" rx="14"/>
+  <text class="pill" x="1130" y="531">new <tspan font-weight="400">· no evidence: a person decides</tspan></text>
+
+  <path class="flow" d="M1042 455 L1102 385" marker-end="url(#ah)"/>
+  <path class="flow" d="M1042 455 H1102" marker-end="url(#ah)"/>
+  <path class="flow" d="M1042 455 L1102 525" marker-end="url(#ah)"/>
+
+  <!-- Cognee memory -->
+  <rect class="navy" x="450" y="610" width="620" height="140" rx="20"/>
+  <text class="h-w" x="760" y="648" text-anchor="middle">Cognee · team memory</text>
+  <rect class="yellow" x="482" y="664" width="103" height="36" rx="10"/>
+  <text class="pill" x="533.5" y="688" text-anchor="middle">Incidents</text>
+  <rect class="yellow" x="595" y="664" width="86" height="36" rx="10"/>
+  <text class="pill" x="638" y="688" text-anchor="middle">Tickets</text>
+  <rect class="yellow" x="691" y="664" width="103" height="36" rx="10"/>
+  <text class="pill" x="742.5" y="688" text-anchor="middle">Standards</text>
+  <rect class="yellow" x="804" y="664" width="103" height="36" rx="10"/>
+  <text class="pill" x="855.5" y="688" text-anchor="middle">Sign-offs</text>
+  <rect class="yellow" x="917" y="664" width="121" height="36" rx="10"/>
+  <text class="pill" x="977.5" y="688" text-anchor="middle">Checkpoints</text>
+  <text class="b-w" x="760" y="730" text-anchor="middle">recalled live on every check · survives restarts · each item keeps its ID</text>
+
+  <path class="flow" d="M930 514 V606" marker-start="url(#ah)" marker-end="url(#ah)"/>
+  <text class="lbl" x="942" y="566">live recall, every check</text>
+
+  <!-- team knowledge -> Cognee -->
+  <rect class="white" x="60" y="615" width="340" height="130" rx="18"/>
+  <text class="h-n" x="230" y="652" text-anchor="middle">Team knowledge</text>
+  <text class="b-n" x="230" y="680" text-anchor="middle">incident notes · support tickets</text>
+  <text class="b-n" x="230" y="702" text-anchor="middle">engineering standards · past sign-offs</text>
+  <text class="b-n" x="230" y="724" text-anchor="middle">our own Entire checkpoints</text>
+  <path class="flow" d="M402 680 H446" marker-end="url(#ah)"/>
+  <text class="lbl" x="424" y="670" text-anchor="middle">load</text>
+
+  <!-- human sign-off -->
+  <rect class="navy" x="1150" y="610" width="390" height="100" rx="18"/>
+  <text class="h-w" x="1345" y="650" text-anchor="middle">A person signs off</text>
+  <text class="b-w" x="1345" y="677" text-anchor="middle">only the new decisions, with their name</text>
+  <path class="flow" d="M1345 552 V606" marker-end="url(#ah)"/>
+  <path class="flow" d="M1148 690 H1074" marker-end="url(#ah)"/>
+  <text class="lbl" x="1110" y="664" text-anchor="middle">saved as</text>
+  <text class="lbl" x="1110" y="680" text-anchor="middle">precedent</text>
+
+  <!-- bottom band -->
+  <rect class="white" x="60" y="800" width="800" height="100" rx="20"/>
+  <text class="h-n" x="460" y="835" text-anchor="middle" font-size="19">Rules enforced in code</text>
+  <text class="b-n" x="460" y="861" text-anchor="middle">evidence IDs must come from the recall · invented IDs are dropped</text>
+  <text class="b-n" x="460" y="883" text-anchor="middle">high Snyk finding: never cleared · memory off: every decision is new</text>
+
+  <rect class="navy" x="900" y="800" width="640" height="100" rx="20"/>
+  <text class="h-w" x="1220" y="835" text-anchor="middle" font-size="20">Hotdata · review metrics</text>
+  <text class="b-w" x="1220" y="861" text-anchor="middle">every review logged: decisions, cleared, conflict, new, human time</text>
+  <text class="b-w" x="1220" y="883" text-anchor="middle">weekly trend computed with Hotdata SQL · numbers only, never verdicts</text>
+  <path class="flow" d="M1542 455 H1572 V850 H1544" marker-end="url(#ah)"/>
+  <text class="lbl" x="1588" y="650" text-anchor="middle" transform="rotate(-90 1588 650)">each review</text>
+
+  <text class="note" x="60" y="945">PR #1: a person reads 2 of 6 decisions instead of 612 lines. After that sign-off, PR #2 repeats both patterns and is cleared with no human time.</text>
+</svg>
