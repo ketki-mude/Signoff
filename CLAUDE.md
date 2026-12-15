@@ -109,6 +109,13 @@ All config from .env (gitignored). Provide .env.example with names only.
 - Each dataset is its own graph, and Cognee answers per dataset. `memory.recall()` merges CHUNKS results
   across datasets and ranks them by vector distance (lower is closer). `memory.answer()` asks only the
   datasets of the 3 closest items and drops replies of `NO_ANSWER`.
+- Entire: `entire_io.explain()` runs `entire checkpoint explain --checkpoint <id> --full --no-pager`.
+  `--json` exists but is metadata only (no transcript), so it's used only by `entire_io.metadata()`.
+  Demo PRs name a fixture in `data/prs.json` (`"fixture"` field, not part of PRSummary) and never hit the CLI.
+- LLM (`signoff/llm.py`): default model `gpt-6-luna` (same as Cognee's default, one key for both);
+  temperature 0, dropped automatically if a model rejects it; JSON validated with pydantic, one retry.
+- `extract()` caches in `.cache/extract/<id>.json`, keyed by transcript SHA-256 + `EXTRACT_VERSION`
+  (bump it when the prompt changes). The checkpoint's author line (name/email) is stripped before the LLM.
 - Graph per dataset can be read with `cognee.modules.graph.methods.get_formatted_graph_data(dataset_id, user)`
   (use this for `graph()` in M5).
 - `Verdict.precedent_id` = the precedent created when a human signed this decision off (null otherwise).

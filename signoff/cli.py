@@ -2,6 +2,7 @@
 
     python -m signoff.cli load                 reset Cognee memory to the seed files in data/
     python -m signoff.cli ask "<question>"     answer from Cognee memory, with sources
+    python -m signoff.cli extract --pr 1       decisions in a PR's Entire checkpoint
 """
 
 from __future__ import annotations
@@ -39,6 +40,22 @@ def _ask(args: argparse.Namespace) -> None:
         print("  (none)")
 
 
+def _extract(args: argparse.Namespace) -> None:
+    from signoff import core
+
+    if args.checkpoint:
+        checkpoint, title = args.checkpoint, f"checkpoint {args.checkpoint}"
+    else:
+        pr = core.get_pr(args.pr)
+        checkpoint, title = pr.checkpoint, f"PR #{pr.pr_id} {pr.title} ({pr.lines_changed} lines)"
+    decisions = core.extract(checkpoint, refresh=args.refresh)
+    print(f"{title}: {len(decisions)} decisions\n")
+    for d in decisions:
+        print(f"{d.id:<8} {d.decision}")
+        print(f"{'':<8} why:   {d.why}")
+        print(f"{'':<8} files: {', '.join(d.files) or '-'}\n")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m signoff.cli", description="Signoff backend CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -46,6 +63,13 @@ def main(argv: list[str] | None = None) -> int:
     ask = sub.add_parser("ask", help="ask a question answered from Cognee memory")
     ask.add_argument("question", nargs="+")
     ask.set_defaults(func=_ask)
+
+    ext = sub.add_parser("extract", help="list the decisions in a checkpoint")
+    target = ext.add_mutually_exclusive_group(required=True)
+    target.add_argument("--pr", type=int, help="PR number from data/prs.json")
+    target.add_argument("--checkpoint", help="Entire checkpoint ID")
+    ext.add_argument("--refresh", action="store_true", help="ignore the cached result")
+    ext.set_defaults(func=_extract)
 
     args = parser.parse_args(argv)
     try:

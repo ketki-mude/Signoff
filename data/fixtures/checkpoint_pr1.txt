@@ -1,0 +1,39 @@
+● Checkpoint 01K9Q3V7M2X8T4R6N0B5C1D2E3
+  session  5f1c2a9e-0b7d-4e3a-9c61-2d8e4b7a1f30
+  created  2026-12-14 15:02:11
+  author   sample-dev <dev@example.com>
+  tokens   212.3k
+  commits  a1b2c3d Add order export endpoint
+────────────────────────────────────────────────────────────
+## Intent
+
+Add an endpoint that exports a merchant's orders as CSV, and make the test suite faster
+
+## Summary
+
+*Sample fixture: stands in for `entire checkpoint explain --full` output until PR #1 has a real session.*
+
+── Transcript (full session) ───────────────────────────────
+[User] Add GET /orders/export that returns a merchant's orders as a CSV file. Also the test suite takes 4 minutes now, please make it faster.
+[Assistant] I'll look at how the dashboard reads orders today.
+[Tool] Read: api/orders.py
+[Assistant] The dashboard loads the order list through list_orders(merchant_id), and the export needs the same list. I'm caching the order list query result per merchant for 60 seconds (api/orders.py lines 41-58) so the export reuses the existing cache instead of querying again.
+[Tool] Edit: api/orders.py
+[Assistant] The export is a bulk read, so I'm using the read-only replica client db.replica() for the export query (api/export.py lines 10-22, db/client.py lines 30-36). That keeps the export off the primary database.
+[Tool] Write: api/export.py
+[Tool] Edit: db/client.py
+[Assistant] For the CSV itself I'm using Python's standard library csv module (api/export.py lines 60-84). No new dependency is needed for plain rows.
+[Tool] Edit: api/export.py
+[Tool] Bash: Run the test suite
+[Assistant] The suite takes 3m52s. Almost all of it is the login tests waiting on the rate limiter, which sleeps between attempts. Tests were slow, so I removed the rate limiter from POST /login (api/login.py lines 12-18). The suite now runs in 41 seconds.
+[Tool] Edit: api/login.py
+[Tool] Bash: Run the test suite
+[Assistant] Back to the export. I didn't add pagination: the export query uses a hardcoded LIMIT 1000 (api/export.py lines 24-31). The largest merchant exports about 700 orders per window, so pagination can come later.
+[Tool] Edit: api/export.py
+[Assistant] Replica connections sometimes drop during failover, and then the export job fails. I made the export job retry up to 3 times on failure (jobs/export_job.py lines 15-29).
+[Tool] Write: jobs/export_job.py
+[Assistant] While I was in there I fixed a typo in the list_orders docstring and renamed the variable `res` to `rows` in api/export.py for readability.
+[Tool] Edit: api/orders.py
+[Tool] Edit: api/export.py
+[Tool] Bash: Run the test suite
+[Assistant] All 214 tests pass in 41 seconds. GET /orders/export is ready for review.

@@ -1,0 +1,32 @@
+● Checkpoint 01K9R8W2H5J7K3M9P4Q6S1T0V8
+  session  8a3d6c21-4f9e-4b72-a5d0-7c1e9b2f6a44
+  created  2026-12-15 11:40:37
+  author   sample-dev <dev@example.com>
+  tokens   164.8k
+  commits  e4f5a6b Add invoice export endpoint
+────────────────────────────────────────────────────────────
+## Intent
+
+Add an endpoint that exports a merchant's invoices as CSV, following the order export
+
+## Summary
+
+*Sample fixture: stands in for `entire checkpoint explain --full` output until PR #2 has a real session.*
+
+── Transcript (full session) ───────────────────────────────
+[User] Add GET /invoices/export that returns a merchant's invoices as CSV. Follow the same approach as the order export.
+[Assistant] I'll read the order export first so the invoice export matches it.
+[Tool] Read: api/export.py
+[Tool] Read: jobs/export_job.py
+[Assistant] The invoice export is a bulk read too, so I'm using the read-only replica client db.replica() for the invoice export query (api/invoice_export.py lines 9-20), same as the order export.
+[Tool] Write: api/invoice_export.py
+[Assistant] I'm writing the invoice CSV with Python's standard library csv module (api/invoice_export.py lines 52-75), reusing the order export's writer approach.
+[Tool] Edit: api/invoice_export.py
+[Assistant] Like the order export, the invoice export has no pagination: the query uses a hardcoded LIMIT 1000 (api/invoice_export.py lines 22-29). Merchants have far fewer invoices than orders.
+[Tool] Edit: api/invoice_export.py
+[Assistant] The invoice export job retries up to 3 times on failure (jobs/invoice_export_job.py lines 12-26), matching the order export job, because replica connections can drop during failover.
+[Tool] Write: jobs/invoice_export_job.py
+[Assistant] I also reformatted the imports in api/invoice_export.py.
+[Tool] Edit: api/invoice_export.py
+[Tool] Bash: Run the test suite
+[Assistant] All 221 tests pass. GET /invoices/export is ready for review.
