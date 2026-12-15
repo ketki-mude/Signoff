@@ -1,6 +1,6 @@
 """Signoff backend: implements the Contract in CLAUDE.md. The UI imports only this module.
 
-Implemented so far: list_prs, extract, check. sign_off, audit, graph, metrics and ask follow.
+Implemented so far: list_prs, extract, check, sign_off. audit, graph, metrics and ask follow.
 """
 
 from __future__ import annotations
@@ -9,13 +9,17 @@ import hashlib
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field
 
 from signoff import entire_io, llm, verdicts
 from signoff import memory as team_memory
 from signoff.config import CACHE_DIR
-from signoff.models import Decision, PRSummary, SignoffError, SnykFinding, Verdict, require_checkpoint_id
+from signoff.memory import MemoryItem
+from signoff.models import (
+    Decision, Evidence, PRSummary, SignoffError, SnykFinding, Verdict, require_checkpoint_id,
+)
 
 RECALL_TOP_K = 6
 
@@ -132,13 +136,89 @@ def check(decisions: list[Decision], memory: bool = True) -> list[Verdict]:
         return []
 
     recalled = team_memory.recall_many([verdicts.recall_query(d) for d in decisions], top_k=RECALL_TOP_K)
+    signed = {p["decision_id"]: p["id"] for p in precedents() if p.get("decision_id")}
 
     def judge(pair: tuple[Decision, list]) -> Verdict:
         decision, items = pair
         raw = llm.chat_json(verdicts.VERDICT_PROMPT, verdicts.prompt_for(decision, items), verdicts.LLMVerdict)
         snyk = _snyk_for(decision)
         verdict, evidence = verdicts.apply_rules(raw, items, snyk)
-        return Verdict(**decision.model_dump(), verdict=verdict, evidence=evidence, snyk=snyk)
+        return Verdict(**decision.model_dump(), verdict=verdict, evidence=evidence, snyk=snyk,
+                       precedent_id=signed.get(decision.id))
 
     with ThreadPoolExecutor(max_workers=min(6, len(decisions))) as pool:
         return list(pool.map(judge, zip(decisions, recalled)))
+
+
+# --- sign-off -----------------------------------------------------------------
+
+_REVIEWER = re.compile(r"[A-Za-z0-9._@ -]{1,60}")
+_SIGNOFF_LINE = re.compile(
+    r"^Reviewer: (?P<reviewer>.+?) \| PR: (?P<pr_id>\d+) \| Decision ID: (?P<decision_id>\S+) "
+    r"\| Checkpoint: (?P<checkpoint>\S+) \| At: (?P<at>\S+)$", re.MULTILINE)
+
+
+def precedents() -> list[dict]:
+    """All precedents stored in Cognee's signoffs dataset. Human sign-offs carry their metadata."""
+    out = []
+    for item in team_memory.stored_items("signoffs"):
+        meta = _SIGNOFF_LINE.search(item.text)
+        entry = {"id": item.id, "decision": item.title}
+        if meta:
+            entry.update(meta.groupdict(), pr_id=int(meta["pr_id"]))
+        out.append(entry)
+    return out
+
+
+def _next_precedent_id(existing: list[dict]) -> str:
+    numbers = [int(m.group(1)) for p in existing if (m := re.fullmatch(r"P-?(\d+)", p["id"]))]
+    return f"P-{max(numbers, default=0) + 1}"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _find_decision(pr_id: int, decision_id: str) -> tuple[PRSummary, Decision]:
+    pr = get_pr(pr_id)
+    decision = next((d for d in extract(pr.checkpoint) if d.id == decision_id), None)
+    if decision is None:
+        raise SignoffError(f"Decision {decision_id} is not part of PR #{pr_id}.")
+    return pr, decision
+
+
+def sign_off(pr_id: int, decision_id: str, reviewer: str) -> Verdict:
+    """A human approves a "new" decision. It is saved to Cognee as a precedent, so later
+    reviews clear the same pattern without a human. Idempotent per decision."""
+    reviewer = (reviewer or "").strip()
+    if not _REVIEWER.fullmatch(reviewer):
+        raise SignoffError("Enter a reviewer name (letters, digits, . _ @ - and spaces, up to 60 characters).")
+    pr, decision = _find_decision(pr_id, decision_id)
+
+    existing = precedents()
+    already = next((p for p in existing if p.get("decision_id") == decision_id), None)
+    if already:
+        return check([decision])[0]
+
+    current = check([decision])[0]
+    if current.verdict != "new":
+        raise SignoffError(f"{decision_id} is '{current.verdict}'. Only 'new' decisions need a human sign-off.")
+
+    precedent_id, at = _next_precedent_id(existing), _now()
+    text = (
+        f"Human-approved precedent: {decision.decision}\n"
+        f"The agent's reason was: {decision.why}\n"
+        f"Files: {', '.join(decision.files) or '-'}\n"
+        f"Reviewer: {reviewer} | PR: {pr.pr_id} | Decision ID: {decision_id} "
+        f"| Checkpoint: {decision.checkpoint} | At: {at}"
+    )
+    item = MemoryItem(id=precedent_id, type="precedent", title=decision.decision, text=text,
+                      related=[decision_id, *decision.files])
+    team_memory.add_precedent(item)
+    try:
+        team_memory.improve("signoffs")  # refine the graph from this feedback; best effort
+    except SignoffError:
+        pass  # the precedent is already stored; improve only refines it
+
+    return Verdict(**decision.model_dump(), verdict="cleared", snyk=current.snyk, precedent_id=precedent_id,
+                   evidence=[Evidence(type="precedent", id=precedent_id, text=text)])

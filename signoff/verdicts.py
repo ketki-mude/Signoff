@@ -16,8 +16,11 @@ You get the decision and the memory items recalled for it, each with an ID and a
 (incident, ticket, standard, precedent, checkpoint).
 
 Choose one verdict:
-- "cleared": a precedent or standard among the items approves or requires this same choice.
-  It must be about this specific choice, not just the same area of code or the same feature.
+- "cleared": a precedent or standard among the items approves or requires this same kind of choice.
+  A precedent approves a pattern: it also covers the same choice applied to another endpoint,
+  job or entity. Example: a precedent for "retry the order export job 3 times" clears
+  "retry the invoice export job 3 times". But a precedent about a different choice in the same
+  area does not: "cache the order list" does not clear "remove pagination from the order list".
 - "conflict": an incident or standard among the items says this choice is unsafe or forbidden,
   or an incident was caused by this same kind of change.
 - "new": no item speaks to this specific choice.

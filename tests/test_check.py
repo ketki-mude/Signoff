@@ -85,6 +85,7 @@ def fakes(monkeypatch):
 
     monkeypatch.setattr(core.team_memory, "recall_many", recall_many)
     monkeypatch.setattr(core.llm, "chat_json", chat_json)
+    monkeypatch.setattr(core, "precedents", lambda: [{"id": "P-13", "decision_id": "PR1-D4"}])
     return state
 
 
@@ -94,6 +95,7 @@ def test_check_uses_live_recall_and_filters_ids(fakes):
         ("PR1-D1", "cleared", ["P12"]),
         ("PR1-D4", "conflict", ["INC-104", "STD-2"]),
     ]
+    assert [v.precedent_id for v in results] == [None, "P-13"]
     assert fakes["queries"][1].startswith("Removed rate limiter") and "tests were slow" in fakes["queries"][1]
 
 

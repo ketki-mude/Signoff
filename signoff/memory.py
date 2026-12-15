@@ -288,6 +288,33 @@ def answer(question: str, datasets: list[str] | None = None) -> tuple[list[tuple
     return _run(_answer(question, datasets), "answer")
 
 
+async def _stored_items(dataset: str) -> list[MemoryItem]:
+    cognee = _cognee()
+    from signoff.config import COGNEE_DIR
+
+    datasets = {d.name: d for d in await cognee.datasets.list_datasets()} if dataset in await _existing_datasets(cognee) else {}
+    if dataset not in datasets:
+        return []
+    root = (COGNEE_DIR / "data").resolve()
+    items: list[MemoryItem] = []
+    for data in await cognee.datasets.list_data(datasets[dataset].id):
+        location = str(getattr(data, "raw_data_location", "") or "")
+        path = Path(location.removeprefix("file://")).resolve()
+        if root not in path.parents or not path.is_file():
+            continue  # only read documents inside Cognee's own data folder
+        item = parse_document(path.read_text(encoding="utf-8"), dataset)
+        if item:
+            items.append(item)
+    return items
+
+
+def stored_items(dataset: str) -> list[MemoryItem]:
+    """Every document Cognee holds in one dataset, read back from Cognee's storage."""
+    if dataset not in SOURCES:
+        raise SignoffError(f"Unknown dataset '{dataset}'.")
+    return _run(_stored_items(dataset), "read")
+
+
 async def _add_precedent(item: MemoryItem) -> None:
     cognee = _cognee()
     await cognee.remember([to_document(item)], dataset_name="signoffs")

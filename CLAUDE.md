@@ -120,6 +120,12 @@ All config from .env (gitignored). Provide .env.example with names only.
   then one LLM verdict per decision in parallel. `verdicts.apply_rules` enforces the Verdict rules in code:
   IDs not in the recall are dropped; cleared needs a precedent/standard; conflict needs an incident/standard;
   a high/critical Snyk finding turns cleared into conflict; new carries no evidence.
+- `sign_off()`: only "new" decisions; re-checks live first. Stores precedent `P-<n>` in Cognee's `signoffs`
+  dataset with a metadata line (`Reviewer: … | PR: … | Decision ID: … | Checkpoint: … | At: …`), then runs
+  `improve("signoffs")` (best effort). `precedents()` reads them back from Cognee's own storage
+  (`memory.stored_items`), so the audit trail lives in Cognee, not in a local file. ~50 s per sign-off.
+- A precedent approves a pattern: the verdict prompt says the same choice on another endpoint/entity is
+  covered, a different choice in the same area is not. Verified both ways on D5/D6.
 - Graph per dataset can be read with `cognee.modules.graph.methods.get_formatted_graph_data(dataset_id, user)`
   (use this for `graph()` in M5).
 - `Verdict.precedent_id` = the precedent created when a human signed this decision off (null otherwise).

@@ -4,6 +4,7 @@
     python -m signoff.cli ask "<question>"     answer from Cognee memory, with sources
     python -m signoff.cli extract --pr 1       decisions in a PR's Entire checkpoint
     python -m signoff.cli review --pr 1 [--no-memory]   verdict per decision
+    python -m signoff.cli signoff --pr 1 --decision PR1-D5 --reviewer k.mude
 """
 
 from __future__ import annotations
@@ -73,6 +74,14 @@ def _review(args: argparse.Namespace) -> None:
           f"a human signs off {counts['new']} of {len(results)} decisions.")
 
 
+def _signoff(args: argparse.Namespace) -> None:
+    from signoff import core
+
+    v = core.sign_off(args.pr, args.decision, args.reviewer)
+    print(f"{v.id} signed off by {args.reviewer}: saved to Cognee as precedent {v.precedent_id}.")
+    print(f"  {v.decision}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m signoff.cli", description="Signoff backend CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -92,6 +101,12 @@ def main(argv: list[str] | None = None) -> int:
     rev.add_argument("--pr", type=int, required=True)
     rev.add_argument("--no-memory", action="store_true", help="skip Cognee: every decision is new")
     rev.set_defaults(func=_review)
+
+    so = sub.add_parser("signoff", help="approve a 'new' decision; it becomes a precedent in Cognee")
+    so.add_argument("--pr", type=int, required=True)
+    so.add_argument("--decision", required=True)
+    so.add_argument("--reviewer", required=True)
+    so.set_defaults(func=_signoff)
 
     args = parser.parse_args(argv)
     try:
