@@ -91,7 +91,9 @@ def parse_markdown(text: str, kind: str, fallback_id: str = "") -> list[MemoryIt
     item_id = ids[0] if ids else fallback_id
     if not item_id:
         return []
-    first = next((ln.strip().lstrip("#").strip() for ln in stripped.splitlines() if ln.strip()), "")
+    lines = [ln.strip() for ln in stripped.splitlines() if ln.strip()]
+    heading = next((ln for ln in lines if ln.startswith("#")), lines[0])
+    first = heading.lstrip("#").strip()
     return [_finish({"id": item_id, "title": first, "lines": stripped.splitlines()}, kind)]
 
 
@@ -181,11 +183,11 @@ async def _existing_datasets(cognee) -> set[str]:
     return {d.name for d in await cognee.datasets.list_datasets()}
 
 
-async def _load_all() -> dict[str, int]:
+async def _load(datasets: list[str]) -> dict[str, int]:
     cognee = _cognee()
     existing = await _existing_datasets(cognee)
     counts: dict[str, int] = {}
-    for dataset in SOURCES:
+    for dataset in datasets:
         items = seed_items(dataset)
         if dataset in existing:
             await cognee.forget(dataset=dataset)
@@ -201,7 +203,15 @@ def load_all() -> dict[str, int]:
     This is the demo reset: precedents added by sign-offs since the last load are removed.
     """
     _require_key()
-    return _run(_load_all(), "load")
+    return _run(_load(list(SOURCES)), "load")
+
+
+def load_dataset(dataset: str) -> int:
+    """Reload one dataset from its seed files, leaving the others (and sign-offs) untouched."""
+    if dataset not in SOURCES:
+        raise SignoffError(f"Unknown dataset '{dataset}'.")
+    _require_key()
+    return _run(_load([dataset]), "load")[dataset]
 
 
 def rank_results(results, top_k: int) -> list[MemoryItem]:
@@ -223,25 +233,39 @@ def _distance(item: MemoryItem) -> float:
     return item.score if item.score is not None else float("inf")
 
 
-async def _recall(query: str, datasets: list[str] | None, top_k: int) -> list[MemoryItem]:
+async def _recall_many(queries: list[str], datasets: list[str] | None, top_k: int) -> list[list[MemoryItem]]:
     cognee = _cognee()
     from cognee import SearchType
 
     wanted = [d for d in (datasets or list(SOURCES)) if d in SOURCES]
-    names = [d for d in wanted if d in await _existing_datasets(cognee)]
-    if not names:
-        return []
-    # Cognee returns up to top_k per dataset; rank_results merges and re-cuts globally.
-    results = await cognee.recall(query, query_type=SearchType.CHUNKS, datasets=names, top_k=top_k)
-    return rank_results(results, top_k)
+    existing = await _existing_datasets(cognee)
+    names = [d for d in wanted if d in existing]
+    out: list[list[MemoryItem]] = []
+    for query in queries:
+        if not names:
+            out.append([])
+            continue
+        # Cognee returns up to top_k per dataset; rank_results merges and re-cuts globally.
+        results = await cognee.recall(query, query_type=SearchType.CHUNKS, datasets=names, top_k=top_k)
+        out.append(rank_results(results, top_k))
+    return out
+
+
+async def _recall(query: str, datasets: list[str] | None, top_k: int) -> list[MemoryItem]:
+    return (await _recall_many([query], datasets, top_k))[0]
 
 
 def recall(query: str, datasets: list[str] | None = None, top_k: int = 5) -> list[MemoryItem]:
     """Live Cognee recall: stored items (with IDs) closest to the query, best first."""
-    if not (query or "").strip():
+    return recall_many([query], datasets, top_k)[0]
+
+
+def recall_many(queries: list[str], datasets: list[str] | None = None, top_k: int = 5) -> list[list[MemoryItem]]:
+    """Live Cognee recall for several queries in one Cognee session (one list per query)."""
+    if not queries or any(not (q or "").strip() for q in queries):
         raise SignoffError("Recall needs a non-empty query.")
     _require_key()
-    return _run(_recall(query, datasets, top_k), "recall")
+    return _run(_recall_many(queries, datasets, top_k), "recall")
 
 
 async def _answer(question: str, datasets: list[str] | None) -> tuple[list[tuple[str, str]], list[MemoryItem]]:
@@ -272,6 +296,33 @@ def answer(question: str, datasets: list[str] | None = None) -> tuple[list[tuple
         raise SignoffError("Ask a question, e.g. 'What caused INC-104 and which standard applies?'")
     _require_key()
     return _run(_answer(question, datasets), "answer")
+
+
+async def _stored_items(dataset: str) -> list[MemoryItem]:
+    cognee = _cognee()
+    from signoff.config import COGNEE_DIR
+
+    datasets = {d.name: d for d in await cognee.datasets.list_datasets()} if dataset in await _existing_datasets(cognee) else {}
+    if dataset not in datasets:
+        return []
+    root = (COGNEE_DIR / "data").resolve()
+    items: list[MemoryItem] = []
+    for data in await cognee.datasets.list_data(datasets[dataset].id):
+        location = str(getattr(data, "raw_data_location", "") or "")
+        path = Path(location.removeprefix("file://")).resolve()
+        if root not in path.parents or not path.is_file():
+            continue  # only read documents inside Cognee's own data folder
+        item = parse_document(path.read_text(encoding="utf-8"), dataset)
+        if item:
+            items.append(item)
+    return items
+
+
+def stored_items(dataset: str) -> list[MemoryItem]:
+    """Every document Cognee holds in one dataset, read back from Cognee's storage."""
+    if dataset not in SOURCES:
+        raise SignoffError(f"Unknown dataset '{dataset}'.")
+    return _run(_stored_items(dataset), "read")
 
 
 async def _add_precedent(item: MemoryItem) -> None:

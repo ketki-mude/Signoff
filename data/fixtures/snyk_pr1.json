@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {"driver": {"name": "SnykCode", "rules": [
+        {"id": "sample/AuthEndpointWithoutRateLimit",
+         "shortDescription": {"text": "Sample finding: authentication endpoint without rate limiting"}},
+        {"id": "sample/HardcodedQueryLimit",
+         "shortDescription": {"text": "Sample finding: hardcoded query limit"}}
+      ]}},
+      "results": [
+        {
+          "ruleId": "sample/AuthEndpointWithoutRateLimit",
+          "level": "error",
+          "message": {"text": "Sample data: POST /login accepts unlimited password attempts (credential stuffing)."},
+          "locations": [{"physicalLocation": {"artifactLocation": {"uri": "api/login.py"},
+                                              "region": {"startLine": 14, "endLine": 16}}}]
+        },
+        {
+          "ruleId": "sample/HardcodedQueryLimit",
+          "level": "note",
+          "message": {"text": "Sample data: export query uses a hardcoded LIMIT."},
+          "locations": [{"physicalLocation": {"artifactLocation": {"uri": "api/export.py"},
+                                              "region": {"startLine": 27, "endLine": 27}}}]
+        }
+      ]
+    }
+  ]
+}

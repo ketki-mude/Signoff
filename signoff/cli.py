@@ -3,6 +3,10 @@
     python -m signoff.cli load                 reset Cognee memory to the seed files in data/
     python -m signoff.cli ask "<question>"     answer from Cognee memory, with sources
     python -m signoff.cli extract --pr 1       decisions in a PR's Entire checkpoint
+    python -m signoff.cli review --pr 1 [--no-memory]   verdict per decision
+    python -m signoff.cli signoff --pr 1 --decision PR1-D5 --reviewer k.mude
+    python -m signoff.cli audit --pr 1 [--markdown FILE]
+    python -m signoff.cli graph --decision PR1-D4
 """
 
 from __future__ import annotations
@@ -13,9 +17,13 @@ import sys
 from signoff.models import SignoffError
 
 
-def _load(_: argparse.Namespace) -> None:
+def _load(args: argparse.Namespace) -> None:
     from signoff import memory
 
+    if args.dataset:
+        print(f"  {args.dataset:<12} {memory.load_dataset(args.dataset)} item(s)")
+        print("Loaded into Cognee. Other datasets and sign-offs were not touched.")
+        return
     counts = memory.load_all()
     for dataset, n in counts.items():
         print(f"  {dataset:<12} {n} item(s)")
@@ -23,21 +31,12 @@ def _load(_: argparse.Namespace) -> None:
 
 
 def _ask(args: argparse.Namespace) -> None:
-    from signoff import memory
+    from signoff import core
 
     question = " ".join(args.question)
-    answers, items = memory.answer(question)
-    print(f"Q: {question}\n")
-    for dataset, text in answers:
-        print(f"[{dataset}] {text}\n")
-    if not answers:
-        print("No answer found in team memory.\n")
-    print("Closest items recalled from Cognee (distance, lower is closer):")
-    for item in items:
-        score = f"{item.score:.2f}" if item.score is not None else "  - "
-        print(f"  {score}  [{item.type}] {item.id}: {item.title}")
-    if not items:
-        print("  (none)")
+    result = core.ask(question)
+    print(f"Q: {question}\n\n{result.answer}\n")
+    print("Sources (from Cognee): " + (", ".join(f"{s.id} [{s.type}]" for s in result.sources) or "none"))
 
 
 def _extract(args: argparse.Namespace) -> None:
@@ -56,10 +55,75 @@ def _extract(args: argparse.Namespace) -> None:
         print(f"{'':<8} files: {', '.join(d.files) or '-'}\n")
 
 
+def _review(args: argparse.Namespace) -> None:
+    from signoff import core
+
+    pr = core.get_pr(args.pr)
+    results = core.check(core.extract(pr.checkpoint), memory=not args.no_memory)
+    mode = "memory OFF" if args.no_memory else "memory ON (live Cognee recall)"
+    print(f"PR #{pr.pr_id} {pr.title}: {pr.lines_changed} lines, {len(results)} decisions, {mode}\n")
+    print(f"{'ID':<8} {'VERDICT':<9} {'EVIDENCE':<22} {'SNYK':<7} DECISION")
+    for v in results:
+        evidence = ", ".join(e.id for e in v.evidence) or "-"
+        snyk = v.snyk.severity if v.snyk else "-"
+        print(f"{v.id:<8} {v.verdict:<9} {evidence:<22} {snyk:<7} {v.decision}")
+    counts = {k: sum(1 for v in results if v.verdict == k) for k in ("cleared", "conflict", "new")}
+    print(f"\n{counts['cleared']} cleared, {counts['conflict']} conflict, {counts['new']} new: "
+          f"a human signs off {counts['new']} of {len(results)} decisions.")
+
+
+def _signoff(args: argparse.Namespace) -> None:
+    from signoff import core
+
+    v = core.sign_off(args.pr, args.decision, args.reviewer)
+    print(f"{v.id} signed off by {args.reviewer}: saved to Cognee as precedent {v.precedent_id}.")
+    print(f"  {v.decision}")
+
+
+def _audit(args: argparse.Namespace) -> None:
+    from signoff import core
+
+    text = core.audit_markdown(args.pr)
+    if args.markdown:
+        with open(args.markdown, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        print(f"Wrote {args.markdown}")
+    else:
+        print(text)
+
+
+def _graph(args: argparse.Namespace) -> None:
+    from signoff import core
+
+    g = core.graph(args.decision)
+    labels = {n.id: n.label for n in g.nodes}
+    print(f"{len(g.nodes)} nodes, {len(g.edges)} edges")
+    for e in g.edges:
+        print(f"  {labels[e.source]}  --{e.label}-->  {labels[e.target]}")
+
+
+def _metrics(args: argparse.Namespace) -> None:
+    from signoff import metrics
+
+    if args.reset:
+        metrics.reset()
+        print("Review metrics cleared (local mirror and Hotdata).")
+        return
+    m, source = metrics.load()
+    print(f"Review metrics from {source}. Numbers only; never used to decide verdicts.\n")
+    print(f"{'PR':<4} {'AT':<21} {'DECISIONS':>9} {'CLEARED':>8} {'CONFLICT':>9} {'NEW':>4} {'HUMAN_S':>8}")
+    for r in m.reviews:
+        print(f"{r.pr_id:<4} {r.at:<21} {r.decisions:>9} {r.cleared:>8} {r.conflict:>9} {r.new:>4} {r.human_seconds:>8}")
+    print(f"\n{len(m.reviews)} reviews, {m.auto_cleared_pct}% of decisions cleared without a human. "
+          f"Human time is an estimate ({metrics.HUMAN_SECONDS_PER_DECISION} s per decision not cleared).")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m signoff.cli", description="Signoff backend CLI")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("load", help="reset Cognee memory to the seed files in data/").set_defaults(func=_load)
+    ld = sub.add_parser("load", help="reset Cognee memory to the seed files in data/")
+    ld.add_argument("--dataset", help="reload only this dataset (e.g. checkpoints); sign-offs are kept")
+    ld.set_defaults(func=_load)
     ask = sub.add_parser("ask", help="ask a question answered from Cognee memory")
     ask.add_argument("question", nargs="+")
     ask.set_defaults(func=_ask)
@@ -70,6 +134,28 @@ def main(argv: list[str] | None = None) -> int:
     target.add_argument("--checkpoint", help="Entire checkpoint ID")
     ext.add_argument("--refresh", action="store_true", help="ignore the cached result")
     ext.set_defaults(func=_extract)
+
+    rev = sub.add_parser("review", help="check a PR's decisions against team memory")
+    rev.add_argument("--pr", type=int, required=True)
+    rev.add_argument("--no-memory", action="store_true", help="skip Cognee: every decision is new")
+    rev.set_defaults(func=_review)
+
+    so = sub.add_parser("signoff", help="approve a 'new' decision; it becomes a precedent in Cognee")
+    so.add_argument("--pr", type=int, required=True)
+    so.add_argument("--decision", required=True)
+    so.add_argument("--reviewer", required=True)
+    so.set_defaults(func=_signoff)
+
+    au = sub.add_parser("audit", help="change-review evidence for a PR")
+    au.add_argument("--pr", type=int, required=True)
+    au.add_argument("--markdown", help="write the Markdown record to this file")
+    au.set_defaults(func=_audit)
+    gr = sub.add_parser("graph", help="decision -> evidence -> related items")
+    gr.add_argument("--decision", required=True)
+    gr.set_defaults(func=_graph)
+    me = sub.add_parser("metrics", help="logged reviews and the share cleared without a human (Hotdata)")
+    me.add_argument("--reset", action="store_true", help="clear the review log (demo reset)")
+    me.set_defaults(func=_metrics)
 
     args = parser.parse_args(argv)
     try:

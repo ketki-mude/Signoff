@@ -116,8 +116,37 @@ All config from .env (gitignored). Provide .env.example with names only.
   temperature 0, dropped automatically if a model rejects it; JSON validated with pydantic, one retry.
 - `extract()` caches in `.cache/extract/<id>.json`, keyed by transcript SHA-256 + `EXTRACT_VERSION`
   (bump it when the prompt changes). The checkpoint's author line (name/email) is stripped before the LLM.
+- `check()` (core.py): one live `memory.recall_many` per call (one query per decision, one Cognee session),
+  then one LLM verdict per decision in parallel. `verdicts.apply_rules` enforces the Verdict rules in code:
+  IDs not in the recall are dropped; cleared needs a precedent/standard; conflict needs an incident/standard;
+  a high/critical Snyk finding turns cleared into conflict; new carries no evidence.
+- `sign_off()`: only "new" decisions; re-checks live first. Stores precedent `P-<n>` in Cognee's `signoffs`
+  dataset with a metadata line (`Reviewer: … | PR: … | Decision ID: … | Checkpoint: … | At: …`), then runs
+  `improve("signoffs")` (best effort). `precedents()` reads them back from Cognee's own storage
+  (`memory.stored_items`), so the audit trail lives in Cognee, not in a local file. ~50 s per sign-off.
+- A precedent approves a pattern: the verdict prompt says the same choice on another endpoint/entity is
+  covered, a different choice in the same area is not. Verified both ways on D5/D6.
+- Self-knowledge (stretch): `data/checkpoints/checkpoint_<id>.md` holds an excerpt of our decision checkpoint
+  01M9XX43SSQ739476V48656JWB (ID on the first line), loaded with `python -m signoff.cli load --dataset checkpoints`
+  (reloads one dataset, keeps sign-offs). Excerpts are hand-written from `entire checkpoint explain` (default view,
+  checked for secrets); never copy from `--full`, which still holds a pasted key. Checkpoints can never clear or block.
+- Snyk (`signoff/snyk_io.py`): SARIF from `snyk code test --json` (or the fixture prs.json names in `"snyk"`)
+  is mapped to decisions by file + line range; highest severity wins; high/critical can never be cleared.
+  PR #1's fixture is labelled sample data. Dependency scan: 17 known issues, all transitive via cognee and
+  streamlit-agraph; gunicorn's fix (27) is blocked by cognee's `gunicorn<24` pin, and we never run gunicorn.
+  Snyk Code (SAST) must be enabled at org level (Settings → Snyk Code), not group level.
+- Repo scans (2026-12-15, results in `SECURITY.md`): Snyk Code 0 issues on 21 files; Open Source 17 transitive
+  issues via cognee, none fixable by upgrade; AI-BOM saved to `docs/aibom.cdx.json`. Snyk Secrets and
+  `snyk aibom test` are not available on our plan (403). Scan a `git archive HEAD` export so `.env` is never sent.
 - Graph per dataset can be read with `cognee.modules.graph.methods.get_formatted_graph_data(dataset_id, user)`
   (use this for `graph()` in M5).
 - `Verdict.precedent_id` = the precedent created when a human signed this decision off (null otherwise).
   Precedents that *cleared* a decision are in `evidence` (type `precedent`).
 - `Metrics.auto_cleared_pct` is 0–100.
+- Metrics (`signoff/metrics.py`): public `check()` with memory on logs one row per PR review after the verdicts
+  are decided; internal re-checks (sign_off, audit, graph) use `core._verdicts()` and log nothing. The same counts
+  for the same PR within 10 min are skipped (UI reruns). Rows go to Hotdata REST (`https://api.hotdata.dev/v1`,
+  Bearer key + `X-Workspace-Id`; database `signoff`, table `public.reviews`, CSV `append` load; read back with
+  `POST /v1/query`) and are mirrored in `.cache/metrics.sqlite3`. If Hotdata fails, rows stay unsynced locally and
+  are pushed on the next write; `metrics()` reads Hotdata, else SQLite. `human_seconds` is an estimate: 120 s per
+  decision that is not cleared. `python -m signoff.cli metrics [--reset]`. Never read when judging.
