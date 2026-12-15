@@ -1,0 +1,29 @@
+<task-notification>
+<task-id>br73ozvhw</task-id>
+<tool-use-id>toolu_01PB3foHAQuo1MmzCsKMVzpF</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-ketkimude-Migration-Signoff/a097529e-bebd-4ddf-a883-2cb5e71652df/tasks/br73ozvhw.output</output-file>
+<status>completed</status>
+<summary>Background command "Add pip to venv and rerun Snyk dependency scan" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+what is remaing to build ?
+
+---
+
+how we arec suing snyk , ) Sign-up for free (no credit card required), how to import your code, and configure your AI coding tool
+2) Free AI Security Engineer Foundations Certificate
+3) Free tool to score your public GitHub Repo on security vulnerabilities
+
+they said we need to use wisely every tool
+
+---
+
+<task-notification>
+<task-id>b3p7dw65d</task-id>
+<tool-use-id>toolu_016oduKEJE9jVnUK4uuh61Qm</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-ketkimude-Migration-Signoff/a097529e-bebd-4ddf-a883-2cb5e71652df/tasks/b3p7dw65d.output</output-file>
+<status>completed</status>
+<summary>Background command "Review PR 2 in a new process after sign-offs" completed (exit code 0)</summary>
+</task-notification>
