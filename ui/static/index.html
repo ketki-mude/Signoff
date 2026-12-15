@@ -1,0 +1,1127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signoff</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235B5BD6'/%3E%3Crect x='10' y='10' width='12' height='12' rx='3' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Caveat:wght@600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    /* "Calm IDE": soft syntax-highlight palette on dot-grid paper */
+    --paper:#F2F4FA; --dot:#D9DFEC; --sheet:#FFFFFF; --ink:#283149; --muted:#6A7391; --rule:#E1E5F0;
+    --sig:#5B5BD6;  --sig-t:#ECECFC;   /* iris: human sign-off */
+    --ok:#22A383;   --ok-t:#E2F5EF;    /* mint: cleared */
+    --bad:#E05D7B;  --bad-t:#FCE9EE;   /* rose: conflict */
+    --new:#E09A2E;  --new-t:#FDF1DD;   /* amber: needs you */
+    --mem:#3A9BD5;  --mem-t:#E3F1FA;   /* sky: memory / graph */
+  }
+  *{box-sizing:border-box}
+  body{margin:0;color:var(--ink);font:15px/1.55 "IBM Plex Sans",system-ui,sans-serif;
+       background:var(--paper) radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0/22px 22px}
+  code,.mono{font-family:"JetBrains Mono",monospace;font-size:12.5px}
+  button{font:inherit;cursor:pointer}
+  :focus-visible{outline:2px solid var(--sig);outline-offset:2px}
+
+  .app{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
+  aside{border-right:1px solid var(--rule);padding:24px 18px;display:flex;flex-direction:column;gap:22px}
+  .brand{font-weight:700;font-size:20px;letter-spacing:-.01em}
+  .brand small{display:block;font-weight:400;font-size:13px;color:var(--muted)}
+  .side-h{font-size:13px;color:var(--muted);margin:0 0 6px}
+  .pr{display:block;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:8px 10px;color:var(--ink)}
+  .pr[aria-current=true]{background:var(--sheet);border-color:var(--rule);font-weight:600}
+  .pr span{display:block;font-size:12px;color:var(--muted);font-weight:400}
+  .toggle{display:flex;align-items:center;justify-content:space-between}
+  .switch{width:42px;height:24px;border-radius:12px;border:none;background:var(--ok);position:relative;transition:background .2s}
+  .switch::after{content:"";position:absolute;top:3px;left:21px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .2s}
+  .switch[aria-checked=false]{background:#9AA4B2}
+  .switch[aria-checked=false]::after{left:3px}
+  .saved b{font-size:28px;font-weight:600;display:block;line-height:1.1}
+  .saved{font-size:13px;color:var(--muted)}
+  input.rev{width:100%;padding:7px 9px;border:1px solid var(--rule);border-radius:6px;font:inherit;background:var(--sheet)}
+
+  main{padding:28px 40px 60px;max-width:980px}
+  h1{font-size:15px;font-weight:500;color:var(--muted);margin:0}
+  .headline{font-size:38px;font-weight:600;letter-spacing:-.02em;line-height:1.15;margin:6px 0 14px}
+  .headline .need{color:var(--new)}
+  .headline .muted{color:#98A2B0;font-weight:400}
+  .bar{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--rule);max-width:560px}
+  .bar i{display:block;transition:flex .4s}
+  .legend{font-size:13px;color:var(--muted);margin-top:6px}
+
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin:20px 0 16px}
+  .tab{background:none;border:none;padding:10px 14px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tab[aria-selected=true]{color:var(--ink);border-color:var(--ink);font-weight:600}
+  .panel[hidden]{display:none}
+
+  .group{margin-bottom:26px}
+  .group h2{font-size:16px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .group h2 .n{font-weight:400;color:var(--muted)}
+  .item{background:var(--sheet);border-left:4px solid var(--c);border-radius:0 6px 6px 0;padding:14px 18px;margin-bottom:8px}
+  .item .top{display:flex;justify-content:space-between;gap:16px;align-items:baseline}
+  .item .d{font-weight:600}
+  .item .why{color:var(--muted);font-size:14px}
+  .ev{margin:8px 0 0;padding:0;list-style:none;font-size:14px}
+  .ev li{margin:2px 0}
+  .ev code{background:#EEF1F4;padding:1px 6px;border-radius:4px}
+  .acts{display:flex;gap:8px;margin-top:10px;align-items:center}
+  .btn{border:1px solid var(--rule);background:var(--sheet);border-radius:6px;padding:6px 12px;color:var(--ink)}
+  .btn.primary{background:var(--sig);border-color:var(--sig);color:#fff}
+  .btn.danger{color:var(--bad);border-color:#E6C2BF}
+  .snyk{display:inline-block;font-size:12px;color:var(--bad);border:1px solid #E6C2BF;border-radius:4px;padding:0 6px;margin-left:6px}
+  .sig{font-family:Caveat,cursive;color:var(--sig);font-size:26px;line-height:1;animation:ink .9s ease-out}
+  .sig-meta{font-size:13px;color:var(--sig)}
+  @keyframes ink{from{clip-path:inset(0 100% 0 0);opacity:.3}to{clip-path:inset(0 0 0 0);opacity:1}}
+  @media (prefers-reduced-motion:reduce){.sig{animation:none}.bar i,.switch,.switch::after{transition:none}}
+  details.cleared summary{cursor:pointer;font-size:16px;font-weight:600;margin-bottom:10px;list-style:none}
+  details.cleared summary::-webkit-details-marker{display:none}
+  details.cleared summary::before{content:"▸ ";color:var(--muted)}
+  details.cleared[open] summary::before{content:"▾ "}
+  .item.quiet{padding:10px 18px}
+  .item.quiet .d{font-weight:500}
+  .by{font-size:13px;color:var(--muted)}
+  .by.human{color:var(--sig)}
+
+  .sheet{background:var(--sheet);border-radius:8px;padding:24px 28px}
+  .sheet h3{font-size:15px;margin:18px 0 6px}
+  .sheet h3:first-child{margin-top:0}
+  .sheet table{width:100%;border-collapse:collapse;font-size:14px}
+  .sheet td{padding:6px 0;border-bottom:1px solid #EEF1F4;vertical-align:top}
+  .sheet td:last-child{text-align:right}
+
+  .graph{background:var(--sheet);border-radius:8px;padding:12px}
+  .ask{display:flex;gap:8px}
+  .ask input{flex:1;padding:10px 12px;border:1px solid var(--rule);border-radius:6px;font:inherit}
+  .answer{background:var(--sheet);border-radius:8px;padding:18px 22px;margin-top:14px;max-width:72ch}
+  .chip{display:inline-block;font-family:"IBM Plex Mono",monospace;font-size:12px;border:1px solid var(--rule);border-radius:4px;padding:1px 7px;margin:8px 6px 0 0}
+  .chip.human{color:var(--sig);border-color:#B9C5EE}
+  .note{font-size:13px;color:var(--muted);margin-top:40px}
+
+  /* review mode switch */
+  .modes{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden;margin-bottom:20px;background:var(--sheet)}
+  .modes button{border:none;background:none;padding:7px 16px;color:var(--muted)}
+  .modes button[aria-pressed=true]{background:var(--ink);color:#fff}
+
+  /* swipe deck */
+  .deck-wrap{display:flex;flex-direction:column;align-items:center;gap:18px}
+  .deck{position:relative;width:min(420px,100%);height:290px}
+  .card{position:absolute;inset:0;background:var(--sheet);border-radius:14px;border-top:6px solid var(--c);
+        box-shadow:0 1px 2px rgba(28,37,51,.08),0 8px 24px rgba(28,37,51,.08);padding:22px 24px;display:flex;flex-direction:column;
+        touch-action:none;user-select:none;transform-origin:50% 120%}
+  .card.top{cursor:grab}
+  .card.top:active{cursor:grabbing}
+  .card.back1{transform:translateY(12px) scale(.96);opacity:.7}
+  .card.back2{transform:translateY(24px) scale(.92);opacity:.4}
+  .card.back1 > *,.card.back2 > *{visibility:hidden}
+  .card .kind{font-size:13px;font-weight:600;color:var(--c)}
+  .card .d{font-size:22px;font-weight:600;line-height:1.25;margin:6px 0 8px}
+  .card .why{color:var(--muted);font-size:14px}
+  .card .ev{margin-top:12px}
+  .card .foot{margin-top:auto;font-size:13px;color:var(--muted)}
+  .stamp{position:absolute;top:22px;padding:4px 12px;border:3px solid;border-radius:8px;font-weight:700;font-size:20px;opacity:0;transform:rotate(-12deg);pointer-events:none}
+  .stamp.yes{right:20px;color:var(--sig);border-color:var(--sig);font-family:Caveat,cursive;font-size:30px;transform:rotate(-10deg)}
+  .stamp.no{left:20px;color:var(--bad);border-color:var(--bad);transform:rotate(12deg)}
+  .swipe-btns{display:flex;gap:28px;align-items:center}
+  .round{width:60px;height:60px;border-radius:50%;border:2px solid;background:var(--sheet);font-size:24px;line-height:1}
+  .round.no{color:var(--bad);border-color:#E6C2BF}
+  .round.yes{color:var(--sig);border-color:#B9C5EE}
+  .hint{font-size:13px;color:var(--muted);text-align:center}
+  .done{text-align:center;padding:50px 20px}
+  .done .sig{font-size:40px}
+  .blocked-line{font-size:13px;color:var(--bad)}
+
+  /* ===== Calm IDE theme layer ===== */
+  aside{background:rgba(255,255,255,.72);backdrop-filter:blur(6px);border-right-color:var(--rule)}
+  .brand{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .brand .logo{width:28px;height:28px;border-radius:8px;background:conic-gradient(from 200deg,var(--ok),var(--mem),var(--sig),var(--bad),var(--new),var(--ok));
+               display:grid;place-items:center}
+  .brand .logo::after{content:"";width:12px;height:12px;border-radius:3px;background:#fff}
+  .brand small{flex-basis:100%}
+
+  /* PR list as a git branch rail */
+  .rail{position:relative;padding-left:18px}
+  .rail::before{content:"";position:absolute;left:6px;top:14px;bottom:14px;width:2px;background:linear-gradient(var(--sig),var(--mem));border-radius:2px}
+  .pr{position:relative;border-radius:10px}
+  .pr::before{content:"";position:absolute;left:-17px;top:14px;width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid var(--mem)}
+  .pr[aria-current=true]{box-shadow:0 1px 3px rgba(40,49,73,.06)}
+  .pr[aria-current=true]::before{background:var(--sig);border-color:var(--sig);box-shadow:0 0 0 4px var(--sig-t)}
+  .pr span{font-family:"JetBrains Mono",monospace;font-size:11.5px}
+  .switch{background:var(--ok)}
+  .saved b{background:linear-gradient(90deg,var(--ok),var(--mem));-webkit-background-clip:text;background-clip:text;color:transparent}
+  input.rev{border-radius:10px}
+
+  /* headline as a data pipeline */
+  .pipe{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:8px 0 12px}
+  .deck{height:270px}
+  .tabs{margin:14px 0 14px}
+  .modes{margin-bottom:14px}
+  .stage{background:var(--sheet);border:1px solid var(--rule);border-radius:12px;padding:10px 16px;box-shadow:0 1px 2px rgba(40,49,73,.04)}
+  .stage b{display:block;font:600 30px/1.1 "JetBrains Mono",monospace;letter-spacing:-.02em}
+  .stage span{font-size:13px;color:var(--muted)}
+  .stage.need{background:var(--new-t);border-color:#F4D9A8}
+  .stage.need b{color:#B87513}
+  .stage.zero{background:var(--ok-t);border-color:#BFE8DA}
+  .stage.zero b{color:var(--ok)}
+  .flow{width:34px;height:2px;background:repeating-linear-gradient(90deg,var(--mem) 0 6px,transparent 6px 10px);position:relative}
+  .flow::after{content:"";position:absolute;right:-2px;top:-4px;border:5px solid transparent;border-left-color:var(--mem)}
+  .bar{height:6px;border-radius:6px;gap:3px;background:none;max-width:600px}
+  .bar i{border-radius:6px}
+
+  .tab{border-radius:8px 8px 0 0}
+  .tab[aria-selected=true]{color:var(--sig);border-color:var(--sig)}
+  .modes{border-radius:10px}
+  .modes button[aria-pressed=true]{background:var(--sig)}
+
+  /* list items and cards */
+  .item{border-radius:10px;border-left-width:4px;box-shadow:0 1px 2px rgba(40,49,73,.04)}
+  .id{font-family:"JetBrains Mono",monospace;font-size:11.5px;color:var(--muted);background:var(--paper);border-radius:6px;padding:1px 7px}
+  .ev code,.card code{background:var(--mem-t);color:#20709F;border-radius:6px}
+  .btn{border-radius:8px}
+  .btn.primary{background:var(--sig);border-color:var(--sig)}
+  .btn.danger{color:var(--bad);border-color:#F5C6D2;background:var(--bad-t)}
+  .snyk{background:var(--bad-t);border-color:#F5C6D2;border-radius:6px}
+  .card{border-radius:18px;border-top:none;box-shadow:0 1px 2px rgba(40,49,73,.06),0 14px 34px rgba(91,91,214,.10)}
+  .card::before{content:"";position:absolute;inset:0 0 auto 0;height:6px;border-radius:18px 18px 0 0;background:var(--c)}
+  .card .kind{align-self:flex-start;background:var(--kt);color:var(--c);border-radius:999px;padding:2px 10px;font-size:12.5px}
+  .card .head{display:flex;justify-content:space-between;align-items:center}
+  .round{box-shadow:0 4px 14px rgba(40,49,73,.08)}
+  .round.no{background:var(--bad-t);border-color:#F5C6D2}
+  .round.yes{background:var(--sig-t);border-color:#C9C9F5}
+  .sheet,.graph,.answer{border-radius:14px;box-shadow:0 1px 2px rgba(40,49,73,.04)}
+
+  /* Ask as a terminal prompt */
+  .ask{background:#283149;border-radius:12px;padding:6px 6px 6px 14px;align-items:center}
+  .ask::before{content:"signoff ›";font:500 13px "JetBrains Mono",monospace;color:#8FE3C9}
+  .ask input{background:transparent;border:none;color:#EEF1FA;font-family:"JetBrains Mono",monospace;font-size:13.5px}
+  .ask input:focus-visible{outline:none}
+  .ask:focus-within{box-shadow:0 0 0 3px var(--sig-t)}
+  /* ===== polish ===== */
+  .mem-sub{font-size:12.5px;color:var(--muted);margin:6px 0 0;line-height:1.45}
+  .status{margin-top:auto;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px}
+  .status::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--new)}
+  .status.live::before{background:var(--ok)}
+  .btn,.pr,.tab,.round,.modes button,.pick button{transition:background-color .15s,border-color .15s,color .15s,transform .15s}
+  .btn:hover:not(:disabled){border-color:#C9CFE0;background:#F7F8FC}
+  .btn.primary:hover:not(:disabled){background:#4C4CC4;border-color:#4C4CC4}
+  .btn.danger:hover{background:#F9DCE4;border-color:#EFB3C3}
+  .btn:disabled{opacity:.55;cursor:default}
+  .pr:hover:not([aria-current=true]){background:rgba(255,255,255,.7)}
+  .tab:hover:not([aria-selected=true]){color:var(--ink)}
+  .modes button:hover:not([aria-pressed=true]){color:var(--ink)}
+  .pick button:hover:not([aria-pressed=true]){color:var(--ink);border-color:#C9CFE0}
+  .round:hover{transform:translateY(-2px)}
+  .round:active{transform:scale(.96)}
+  .card .foot{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:12px;margin-top:auto;border-top:1px dashed var(--rule)}
+  .card .foot code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .card .foot .count{flex:none;font-family:"JetBrains Mono",monospace;font-size:11.5px}
+  .card .snyk{margin:10px 0 12px;align-self:flex-start}
+  .card .body{margin-bottom:14px}
+  .deck{margin-bottom:22px}
+  .nop{display:block;margin-top:2px;font-size:13px;color:var(--muted)}
+  .touch-only{display:none}
+  @media (hover:none){.touch-only{display:inline}.key-only{display:none}}
+  .card.ghost{color:var(--muted)}
+  .card.ghost .line{display:block;height:12px;border-radius:6px;background:var(--paper);margin:10px 0}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#EEF1FA;border-radius:12px;
+         padding:10px 12px 10px 16px;font-size:14px;display:flex;align-items:center;gap:14px;box-shadow:0 10px 30px rgba(40,49,73,.25);z-index:50;max-width:calc(100vw - 32px)}
+  .toast[hidden]{display:none}
+  @media (min-width:761px){.toast{left:calc(50% + 125px)}}
+  .toast b{font-weight:600;color:#fff}
+  .toast .p{color:#B9B9FA;font-family:"JetBrains Mono",monospace;font-size:12.5px}
+  .toast button{background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:8px;padding:3px 10px}
+  .toast button:hover{background:rgba(255,255,255,.1)}
+  @media (prefers-reduced-motion:no-preference){.toast:not([hidden]){animation:toast-in .2s ease-out}}
+  @keyframes toast-in{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+  @media (max-width:760px){
+    aside{padding:16px 18px;gap:14px}
+    .brand small,.mem-sub{display:none}
+    .status{margin-top:0}
+    .pipe{gap:6px;flex-wrap:nowrap}
+    .stage{padding:8px 10px;flex:1;min-width:0}
+    .stage b{font-size:22px}
+    .stage span{font-size:12px}
+    .flow{width:14px;flex:none}
+    .tab{padding:10px 10px}
+    .deck{width:100%}
+  }
+  .confirm{border:none;border-radius:18px;padding:0;width:min(460px,calc(100vw - 32px));color:var(--ink);
+           box-shadow:0 1px 2px rgba(40,49,73,.06),0 24px 60px rgba(40,49,73,.25)}
+  .confirm::backdrop{background:rgba(40,49,73,.35);backdrop-filter:blur(2px)}
+  .confirm form{padding:22px 24px;border-top:6px solid var(--bad)}
+  .confirm .kind{display:inline-block;background:var(--bad-t);color:var(--bad);border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600}
+  .confirm h2{font-size:19px;line-height:1.3;margin:10px 0 4px}
+  .confirm .why{font-size:13.5px;color:var(--muted);margin:12px 0 0}
+  .confirm .snyk{margin:8px 0 0}
+  .confirm .acts{justify-content:flex-end;margin-top:18px}
+  .done .made{font-size:14px;color:var(--sig);max-width:46ch;margin:0 auto 6px}
+  .done .made code{background:var(--sig-t);color:var(--sig);border-radius:6px;padding:1px 6px}
+  /* 3D memory graph */
+  .g3d{position:relative}
+  .g3d canvas{display:block;width:100%;height:520px;touch-action:none;cursor:grab;border-radius:10px;
+              background:radial-gradient(circle at 50% 45%,#FFFFFF 0,#F7F8FC 70%)}
+  .g3d-tip{position:absolute;pointer-events:none;background:var(--ink);color:#EEF1FA;font-size:12.5px;border-radius:8px;padding:5px 9px;max-width:240px;box-shadow:0 6px 18px rgba(40,49,73,.2)}
+  .g3d-tip[hidden]{display:none}
+  .g3d-tip b{font-family:"JetBrains Mono",monospace;font-weight:600;margin-right:4px}
+  .g3d-ctl{position:absolute;top:10px;right:10px;display:flex;gap:6px}
+  .g3d-ctl .btn{font-size:12.5px;padding:4px 10px;background:rgba(255,255,255,.9)}
+  .g3d-hint{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--muted)}
+  .g3d-detail{background:var(--sheet);border-radius:14px;padding:16px 20px;margin-top:12px;box-shadow:0 1px 2px rgba(40,49,73,.04);min-height:54px}
+  .g3d-detail .ev{margin-top:8px}
+  .g3d-sub{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+  .g3d-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin:0 5px 0 12px;vertical-align:0}
+  .g3d-legend i:first-child{margin-left:0}
+  @media (max-width:760px){.g3d canvas{height:380px}.g3d-hint{display:none}}
+  /* ===== colour: tinted site, folder tabs joined to tinted panels ===== */
+  body{background:
+       radial-gradient(rgba(91,91,214,.13) 1px, transparent 1.2px) 0 0/22px 22px,
+       linear-gradient(135deg,#E3E1FA 0%,#DCEAF9 50%,#D9F0E5 100%) fixed}
+  aside{background:linear-gradient(180deg,#D9D7F7,#D3E4F6);border-right:1px solid #C9CDEE}
+  .pr[aria-current=true]{background:#fff;border-color:#D6D9F2}
+  .pr:hover:not([aria-current=true]){background:rgba(255,255,255,.55)}
+  input.rev{border-color:#D6D9F2}
+  .tab[data-tab=review],#review{--tc:#5B5BD6;--tt:#ECEBFD;--tl:#D3D1F6}
+  .tab[data-tab=audit],#audit{--tc:#178568;--tt:#E6F6F0;--tl:#C9EBDD}
+  .tab[data-tab=memory],#memory{--tc:#20709F;--tt:#E7F3FC;--tl:#CBE3F5}
+  .tab[data-tab=ask],#ask{--tc:#B87513;--tt:#FDF3E1;--tl:#F7E0B6}
+  .tabs{border-bottom:none;gap:6px;margin:16px 0 0}
+  .tab,.tab[aria-selected=true]{border:none;margin:0;border-radius:12px 12px 0 0;padding:10px 18px;background:var(--tl);color:var(--tc)}
+  .tab:hover:not([aria-selected=true]){color:var(--tc);filter:brightness(1.04)}
+  .tab[aria-selected=true]{background:var(--tt);font-weight:600}
+  .panel{background:var(--tt);border-radius:0 16px 16px 16px;padding:20px 22px 24px;min-height:200px}
+  .modes{border-color:rgba(40,49,73,.08)}
+  .sheet,.g3d-detail,.answer,.graph{box-shadow:0 1px 2px rgba(40,49,73,.05),0 6px 18px rgba(40,49,73,.05)}
+  .item{box-shadow:0 1px 2px rgba(40,49,73,.05),0 4px 12px rgba(40,49,73,.04)}
+  .stage{border-color:rgba(40,49,73,.08)}
+  /* ===== fit the window: full-height sidebar, full-width content, only the panel scrolls ===== */
+  @media (min-width:761px){
+    html,body{height:100%}
+    body{overflow:hidden}
+    .app{height:100vh;min-height:0}
+    aside{height:100vh;overflow-y:auto}
+    main{max-width:none;height:100vh;display:flex;flex-direction:column;padding:22px 32px 20px;min-width:0}
+    main > *{flex:none}
+    .panel{flex:1 1 auto;min-height:0;overflow-y:auto}
+    .bar{max-width:none}
+    /* Memory: graph takes all the height left over */
+    #memory:not([hidden]){display:flex;flex-direction:column}
+    #memory .graph{flex:1 1 auto;min-height:260px;display:flex}
+    #memory .g3d{flex:1;display:flex}
+    #memory .g3d canvas{height:auto;flex:1;min-height:240px}
+    #memory .g3d-detail{flex:none;max-height:32vh;overflow-y:auto}
+    #memory .g3d-legend{flex:none;margin-bottom:0}
+    /* Review: centre the swipe deck in the space */
+    #review .deck-wrap{min-height:calc(100% - 60px);justify-content:center}
+  }
+  @media (min-width:1500px) and (min-height:900px){
+    .deck{width:500px}
+    .card{padding:26px 30px}
+    .card .d{font-size:26px}
+    .card .why,.card .ev{font-size:15px}
+  }
+  @media (min-width:761px) and (max-height:820px){
+    main{padding-top:16px}
+    .pipe{margin:4px 0 8px}
+    .stage{padding:6px 14px}
+    .stage b{font-size:24px}
+    .tabs{margin-top:10px}
+    .tab,.tab[aria-selected=true]{padding:8px 16px}
+    .panel{padding:14px 18px 16px}
+  }
+  .saving{color:var(--sig);font-weight:500;display:inline-flex;align-items:center;gap:8px}
+  .saving::before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid var(--sig-t);border-top-color:var(--sig);animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.saving::before{animation:none}}
+  /* memory graph decision picker */
+  .pick{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+  .pick button{font-family:"JetBrains Mono",monospace;font-size:11.5px;color:var(--muted);background:var(--sheet);border:1px solid var(--rule);border-radius:999px;padding:2px 10px}
+  .pick button[aria-pressed=true]{color:var(--sig);border-color:#C9C9F5;background:var(--sig-t)}
+  .graph svg text{pointer-events:none}
+  /* readable errors */
+  .err{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;background:var(--bad-t);border:1px solid #F5C6D2;color:#9E3550;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px}
+  .err[hidden]{display:none}
+  .err button{background:none;border:none;color:inherit;padding:0 2px}
+  @media (max-width:760px){.app{grid-template-columns:1fr}aside{border-right:none;border-bottom:1px solid var(--rule)}main{padding:22px}.headline{font-size:28px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><span class="logo" aria-hidden="true"></span>Signoff<small>Review the decisions, not the diff</small></div>
+    <div>
+      <p class="side-h">Pull requests</p>
+      <div class="rail" id="prlist"></div>
+    </div>
+    <div>
+      <div class="toggle">
+        <span>Team memory</span>
+        <button class="switch" id="mem" role="switch" aria-checked="true" aria-label="Team memory"></button>
+      </div>
+      <p class="mem-sub" id="memsub">Decisions are checked against past incidents, standards and sign-offs.</p>
+    </div>
+    <div class="saved"><b id="saved">–</b>of decisions cleared without a human</div>
+    <div>
+      <p class="side-h">Reviewer</p>
+      <input class="rev" id="rev" value="" maxlength="60" aria-label="Reviewer name">
+    </div>
+    <p class="status" id="modenote"></p>
+  </aside>
+
+  <main>
+    <div class="err" id="err" role="alert" hidden><span></span><button aria-label="Dismiss">✕</button></div>
+    <h1 id="prtitle"></h1>
+    <div class="pipe" id="headline"></div>
+    <div class="bar" id="bar"><i style="background:var(--bad)"></i><i style="background:var(--new)"></i><i style="background:var(--ok)"></i></div>
+    <div class="legend" id="legend"></div>
+
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-tab="review">Review</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="audit">Audit record</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="memory">Memory</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="ask">Ask</button>
+    </div>
+
+    <section class="panel" id="review"></section>
+    <section class="panel" id="audit" hidden></section>
+    <section class="panel" id="memory" hidden>
+      <div class="pick" id="graphpick" role="group" aria-label="Decision"></div>
+      <div class="graph" id="graph"></div>
+      <div class="g3d-detail" id="graphtitle" aria-live="polite"></div>
+      <p class="legend g3d-legend"><i style="--c:#283149"></i>Project <i style="--c:#5B5BD6"></i>PR or human sign-off <i style="--c:#E09A2E"></i>needs you
+        <i style="--c:#E05D7B"></i>contradicts <i style="--c:#22A383"></i>clears <i style="--c:#3A9BD5"></i>ticket or checkpoint</p>
+    </section>
+    <section class="panel" id="ask" hidden>
+      <form class="ask" id="askform"><input id="q" maxlength="500" value="Why does Signoff review decisions instead of diffs?" aria-label="Question"><button class="btn primary" id="askbtn">Ask</button></form>
+      <div class="answer" id="answer" hidden></div>
+    </section>
+
+  </main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<dialog class="confirm" id="confirm" aria-labelledby="confirm-h">
+  <form method="dialog">
+    <span class="kind">Conflicts with team memory</span>
+    <h2 id="confirm-h"></h2>
+    <ul class="ev"></ul>
+    <div class="snyk-line"></div>
+    <p class="why">Team memory says this decision is unsafe, so it can't become precedent. Ask the agent to fix it, or block it so the PR can't merge with it.</p>
+    <div class="acts"><button class="btn" value="cancel">Keep reviewing</button><button class="btn danger" value="block">Block it</button></div>
+  </form>
+</dialog>
+
+<script>
+/* Signoff UI. Talks to ui/server.py, which wraps the Contract (mock or real core). */
+const S = {prs:[], cur:null, memory:true, mode:"swipe", verdicts:{}, signers:{}, focus:null, loading:false, pending:{},
+           blocked: JSON.parse(localStorage.getItem("signoff.blocked") || "{}")};
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const timeStr = iso => { const d = iso ? new Date(iso) : new Date(); return isNaN(d) ? esc(iso) : d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}); };
+const reviewer = () => $("#rev").value.trim();
+const pr = () => S.prs.find(p => p.pr_id === S.cur);
+const saveBlocked = () => localStorage.setItem("signoff.blocked", JSON.stringify(S.blocked));
+
+async function api(path, body){
+  let r;
+  try {
+    r = await fetch("/api/" + path, body === undefined ? {} :
+      {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  } catch { throw new Error("Can't reach the Signoff server. Is it running?"); }
+  let data = null; try { data = await r.json(); } catch {}
+  if(!r.ok){
+    const d = data && (data.error || (Array.isArray(data.detail) ? data.detail.map(x=>x.msg).join("; ") : data.detail));
+    throw new Error(d || `Request failed (${r.status}).`);
+  }
+  return data;
+}
+function showError(msg){
+  const el = $("#err"); el.querySelector("span").textContent = msg; el.hidden = false;
+}
+
+/* ---- data loading ---- */
+async function loadPR(){
+  const p = pr(); if(!p) return;
+  S.loading = true; render();
+  try {
+    const decisions = await api("extract/" + encodeURIComponent(p.checkpoint));
+    S.verdicts[p.pr_id] = await api("check", {decisions, memory:S.memory});
+    await loadSigners(p.pr_id);
+  } catch(e){ S.verdicts[p.pr_id] = S.verdicts[p.pr_id] || null; showError(e.message); }
+  S.loading = false; render(); loadMetrics(); refreshTab();
+}
+async function loadSigners(prId){
+  const a = await api("audit/" + prId);
+  a.human_approved.forEach(h => S.signers[h.id] = h);
+}
+async function loadMetrics(){
+  try { const m = await api("metrics"); $("#saved").textContent = Math.round(m.auto_cleared_pct) + "%"; }
+  catch(e){ $("#saved").textContent = "–"; }
+}
+
+/* ---- verdict state ---- */
+function state(x){
+  if(S.pending[x.id]) return "saving";
+  if(S.blocked[x.id]) return "blocked";
+  if(x.precedent_id) return "signed";
+  return x.verdict;
+}
+function findVerdict(id){ return Object.values(S.verdicts).flat().filter(Boolean).find(v => v.id === id); }
+
+// Conflicts can't be signed off (only "new" decisions can). Resolves "block" or "cancel".
+function conflictDialog(x){
+  const d = $("#confirm");
+  d.querySelector("h2").textContent = `“${x.decision}” can't be signed off`;
+  d.querySelector("ul").innerHTML = x.evidence.map(e => `<li>Contradicts <code>${esc(e.id)}</code> ${esc(e.text)}</li>`).join("");
+  d.querySelector(".snyk-line").innerHTML = x.snyk ? snykTag(x) : "";
+  d.returnValue = "";
+  d.showModal(); d.querySelector("[value=cancel]").focus();
+  return new Promise(res => d.addEventListener("close", () => res(d.returnValue === "block" ? "block" : "cancel"), {once:true}));
+}
+async function saveSignOff(x, prId, who){
+  S.pending[x.id] = true;
+  toast(`Saving your sign-off on <b>${esc(x.decision)}</b> to team memory…`, null, 0);
+  try {
+    const v = await api("sign_off", {pr_id:prId, decision_id:x.id, reviewer:who});
+    delete S.pending[x.id];
+    Object.assign(x, v);
+    toast(`Signed off <b>${esc(x.decision)}</b> · became precedent <span class="p">${esc(v.precedent_id || "")}</span>`);
+    G.graphsStale = true;
+    await loadSigners(prId).catch(()=>{});
+  } catch(e){ delete S.pending[x.id]; $("#toast").hidden = true; showError(e.message); }
+  render(); loadMetrics(); refreshTab();
+}
+let toastTimer = null;
+function toast(html, undoId, ms=5000){
+  const t = $("#toast");
+  t.innerHTML = `<span>${html}</span>` + (undoId ? `<button data-unblock="${esc(undoId)}">Undo</button>` : "");
+  t.hidden = false; clearTimeout(toastTimer);
+  if(ms) toastTimer = setTimeout(() => t.hidden = true, ms);  // ms=0: stays until replaced
+}
+const REVIEWER_RE = /^[A-Za-z0-9._@ -]{1,60}$/;  // same rule as the backend
+function reviewerProblem(){
+  const r = reviewer();
+  if(!r) return "Enter your name under Reviewer before signing off.";
+  if(!REVIEWER_RE.test(r)) return "Reviewer names can use letters, digits, . _ @ - and spaces (up to 60 characters).";
+  return null;
+}
+// Returns false if the decision can't be decided right now. A sign-off is saved in the background:
+// on the live backend Cognee takes about a minute, and the reviewer can keep going meanwhile.
+async function decide(id, yes){
+  const x = findVerdict(id);
+  if(yes){
+    const problem = reviewerProblem();
+    if(problem){ showError(problem); $("#rev").focus(); return false; }
+    if(state(x) === "conflict"){
+      if(await conflictDialog(x) === "block") return decide(id, false);
+      return false;
+    }
+    if(state(x) !== "new") return false;
+    saveSignOff(x, S.cur, reviewer());
+  } else {
+    S.blocked[id] = {who: reviewer() || "Reviewer", at: new Date().toISOString()};
+    saveBlocked();
+    toast(`Blocked <b>${esc(x.decision)}</b>`, id);
+  }
+  return true;
+}
+
+/* ---- review: swipe ---- */
+const kindOf = x => x.vv === "conflict";
+const evList = x => `<ul class="ev">${x.evidence.map(e=>`<li>Contradicts <code>${esc(e.id)}</code> ${esc(e.text)}</li>`).join("")}</ul>`;
+const snykTag = (x, style="") => x.snyk ? `<span class="snyk" style="${style}">Snyk ${esc(x.snyk.severity)} · line ${esc(x.snyk.line)}</span>` : "";
+const files = x => esc((x.files||[]).join(", "));
+const why = x => esc(String(x.why || "").replace(/^(Agent:\s*)['"‘“](.*)['"’”]\s*$/s, "$1“$2”"));
+
+function swipeHtml(ds){
+  const queue = ds.filter(x=>x.vv==="conflict"||x.vv==="new");
+  if(!queue.length){
+    const s = ds.filter(x=>x.vv==="signed"||x.vv==="saving").length, b = ds.filter(x=>x.vv==="blocked").length, c = ds.filter(x=>x.vv==="cleared").length;
+    const saving = ds.filter(x=>x.vv==="saving").length;
+    const made = ds.filter(x=>x.vv==="signed").map(x=>x.precedent_id).filter(Boolean);
+    const next = S.prs[S.prs.findIndex(q => q.pr_id === S.cur) + 1];
+    return `<div class="done"><div class="sig">All caught up</div><p>${c} cleared by precedent, ${s} signed by you, ${b} blocked.</p>
+      ${saving ? `<p class="made"><span class="saving">Saving ${saving} sign-off${saving>1?"s":""} to team memory…</span></p>` : ""}
+      ${made.length ? `<p class="made">Your sign-offs became precedent ${made.map(m=>`<code>${esc(m)}</code>`).join(" and ")}. Matching decisions in future PRs will clear without you.</p>` : ""}
+      <div class="acts" style="justify-content:center"><button class="btn" data-goto="audit">View audit record</button>
+      ${next ? `<button class="btn primary" data-pr="${esc(next.pr_id)}">Review #${esc(next.pr_id)} ${esc(next.title)}</button>` : ""}</div></div>`;
+  }
+  const card = (x,i) => {
+    const conflict = kindOf(x);
+    const color = conflict ? "var(--bad)" : "var(--new)";
+    const tint = conflict ? "var(--bad-t)" : "var(--new-t)";
+    const body = conflict
+      ? evList(x) + snykTag(x)
+      : `<p class="why" style="margin:12px 0 0">${S.memory?'No precedent found. Your call becomes precedent for future PRs.':'Memory is off, so nothing can be cleared.'}</p>${snykTag(x)}`;
+    return `<div class="card ${i===0?'top':'back'+i}" style="--c:${color};--kt:${tint};z-index:${10-i}" data-id="${esc(x.id)}" ${i===0?'tabindex="0" aria-label="'+esc(x.decision)+'. Swipe right to sign off, left to block."':''}>
+      ${i===0?'<span class="stamp yes">Signed</span><span class="stamp no">Blocked</span>':''}
+      <span class="head"><span class="kind">${conflict?'Conflicts with team memory':'New decision'}</span><span class="id">${esc(x.id)}</span></span>
+      <span class="d">${esc(x.decision)}</span>
+      <span class="why">${why(x)}</span>
+      <div class="body">${body}</div>
+      <span class="foot"><code title="${files(x)}">${files(x)}</code><span class="count">${queue.indexOf(x)+1} of ${queue.length}</span></span>
+    </div>`;
+  };
+  return `<div class="deck-wrap">
+    <div class="deck">${queue.slice(0,3).map(card).reverse().join("")}</div>
+    <div class="swipe-btns">
+      <button class="round no" data-swipe="left" aria-label="Block">✕</button>
+      <span class="hint"><span class="key-only">Swipe or use ← →</span><span class="touch-only">Swipe or tap</span></span>
+      <button class="round yes" data-swipe="right" aria-label="Sign off">✓</button>
+    </div></div>`;
+}
+
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+async function flyOut(card, dir){
+  if(card.dataset.leaving) return;
+  card.dataset.leaving = "1";
+  const id = card.dataset.id;
+  const x = findVerdict(id);
+  if(dir > 0){
+    const problem = reviewerProblem();
+    if(problem){ snapBack(card); showError(problem); $("#rev").focus(); return; }
+    if(state(x) === "conflict"){
+      snapBack(card);
+      if(await conflictDialog(x) === "block") swipeTop(-1);
+      return;
+    }
+  }
+  card.style.transition = "transform .3s ease-in, opacity .3s";
+  card.style.transform = `translateX(${dir*600}px) rotate(${dir*25}deg)`;
+  card.style.opacity = "0";
+  // decide() returns at once (the sign-off saves in the background); on failure render() restores the card.
+  await Promise.all([decide(id, dir>0), new Promise(r=>setTimeout(r, reduced()?0:280))]);
+  render();
+}
+function snapBack(card){ delete card.dataset.leaving; card.style.transition="transform .25s"; card.style.transform=""; card.style.opacity=""; resetStamps(card); }
+function resetStamps(card){ card.querySelectorAll(".stamp").forEach(s=>s.style.opacity=0); }
+function bindDeck(){
+  const card = document.querySelector(".card.top"); if(!card) return;
+  // Grow the deck when a decision has more text than the preview's fixed 270px card fits.
+  const deck = card.parentElement; deck.style.height = "";
+  card.style.bottom = "auto";                       // let the card take its natural height
+  const natural = card.offsetHeight; card.style.bottom = "";
+  if(natural > deck.clientHeight) deck.style.height = natural + "px";
+  let x0=null, dx=0;
+  card.addEventListener("pointerdown", e=>{ x0=e.clientX; dx=0; card.setPointerCapture(e.pointerId); card.style.transition="none"; });
+  card.addEventListener("pointermove", e=>{
+    if(x0===null) return; dx = e.clientX - x0;
+    card.style.transform = `translateX(${dx}px) rotate(${dx/18}deg)`;
+    card.querySelector(".stamp.yes").style.opacity = Math.max(0, Math.min(1, dx/110));
+    card.querySelector(".stamp.no").style.opacity = Math.max(0, Math.min(1, -dx/110));
+  });
+  const end = ()=>{ if(x0===null) return; x0=null;
+    if(Math.abs(dx)>110) flyOut(card, Math.sign(dx));
+    else snapBack(card); };
+  card.addEventListener("pointerup", end); card.addEventListener("pointercancel", end);
+}
+function swipeTop(dir){
+  const card = document.querySelector(".card.top"); if(!card || card.dataset.leaving) return;
+  card.querySelector(dir>0?".stamp.yes":".stamp.no").style.opacity=1;
+  flyOut(card, dir);
+}
+
+/* ---- review: list + cleared ---- */
+function byFor(x){
+  const human = x.evidence.find(e => e.type==="precedent" && /^P-\d+$/.test(e.id));
+  if(human){
+    const src = Object.values(S.signers).find(s => s.precedent_id === human.id);
+    return {txt: src ? `${human.id} · signed by ${src.reviewer}` : `${human.id} · human sign-off`, human:true};
+  }
+  return {txt: x.evidence.map(e=>e.id).join(", ") || "precedent", human:false};
+}
+function savingRow(){
+  return `<div class="acts"><span class="saving">Saving to team memory…</span><span class="sig-meta">becomes precedent when Cognee has stored it</span></div>`;
+}
+function signedRow(x){
+  const s = S.signers[x.id] || {reviewer:"Reviewer", precedent_id:x.precedent_id};
+  return `<div class="acts"><span class="sig">${esc(s.reviewer)}</span><span class="sig-meta">${s.at?timeStr(s.at)+' · ':''}became precedent ${esc(s.precedent_id||x.precedent_id)}</span></div>`;
+}
+
+function render(){
+  const p = pr();
+  if(!p){ $("#review").innerHTML = S.loading ? `<p class="hint">Loading…</p>` : ""; return; }
+  $("#prtitle").textContent = `#${p.pr_id} ${p.title}`;
+  document.querySelectorAll(".pr").forEach(b=>b.setAttribute("aria-current", +b.dataset.pr===S.cur));
+  const vs = S.verdicts[p.pr_id];
+  if(!vs){
+    $("#headline").innerHTML = `<div class="stage"><b>${esc(p.lines_changed)}</b><span>lines changed</span></div><i class="flow" aria-hidden="true"></i>` +
+      `<div class="stage"><b>…</b><span>${S.loading?'reading the agent’s session':'decisions found'}</span></div>`;
+    $("#legend").textContent = S.loading ? "Extracting decisions and checking team memory…" : "";
+    [...$("#bar").children].forEach(b=>b.style.flex=0);
+    $("#review").innerHTML = S.loading ? `<div class="deck-wrap"><div class="deck"><div class="card ghost" style="--c:var(--rule);--kt:var(--paper)">
+        <span class="kind">Reading the agent’s session…</span><span class="line" style="width:80%;height:18px;margin-top:16px"></span>
+        <span class="line" style="width:55%"></span><span class="line" style="width:70%"></span>
+        <span class="foot"><code>${esc(p.checkpoint)}</code><span class="count">checking team memory</span></span></div></div></div>` :
+      `<div class="acts"><button class="btn" id="retry">Try again</button></div>`;
+    return;
+  }
+  const ds = vs.map(x=>({...x, vv:state(x)}));
+  const c = k=>ds.filter(x=>x.vv===k).length;
+  const conflict=c("conflict"), nw=c("new"), cleared=c("cleared"), sg=c("signed")+c("saving"), bl=c("blocked");
+  const need = conflict+nw;
+  $("#headline").innerHTML =
+    `<div class="stage"><b>${esc(p.lines_changed)}</b><span>lines changed</span></div><i class="flow" aria-hidden="true"></i>` +
+    `<div class="stage"><b>${ds.length}</b><span>decisions found</span></div><i class="flow" aria-hidden="true"></i>` +
+    `<div class="stage ${need?'need':'zero'}"><b>${need}</b><span>${need? (need===1?'needs':'need')+' you':'nothing left for you'}</span></div>`;
+  const bars = $("#bar").children;
+  bars[0].style.flex=conflict+bl; bars[1].style.flex=nw; bars[2].style.flex=cleared+sg;
+  $("#legend").textContent = `${conflict} conflict · ${nw} new · ${cleared} cleared${sg?` · ${sg} signed`:''}${bl?` · ${bl} blocked`:''}${S.memory?'':' · memory off'}`;
+
+  const item = (x,body,color) => `<div class="item" style="--c:${color}"><div class="top"><span class="d">${esc(x.decision)}</span><code>${files(x)}</code></div>${body}</div>`;
+  let h = "";
+  const conf = ds.filter(x=>x.vv==="conflict");
+  if(conf.length) h += `<div class="group"><h2>Conflicts <span class="n">${conf.length}</span></h2>` + conf.map(x=>item(x,
+    `<div class="why">${why(x)}${snykTag(x)}</div>${evList(x)}
+     <div class="acts"><button class="btn danger" data-block="${esc(x.id)}">Block</button><button class="btn" data-why="${esc(x.id)}">See why</button></div>`,"var(--bad)")).join("") + `</div>`;
+  const nws = ds.filter(x=>x.vv==="new"||x.vv==="signed"||x.vv==="saving");
+  if(nws.length) h += `<div class="group"><h2>Needs your sign-off <span class="n">${c("new")}</span></h2>` + nws.map(x=> x.vv==="signed"
+    ? item(x, signedRow(x), "var(--sig)") : x.vv==="saving" ? item(x, savingRow(), "var(--sig)")
+    : item(x,`<div class="why">${why(x)}${snykTag(x)}<span class="nop">${S.memory?'No precedent found. Your sign-off becomes precedent for future PRs.':'Memory is off, so nothing can be cleared.'}</span></div>
+       <div class="acts"><button class="btn primary" data-sign="${esc(x.id)}">Sign off</button><button class="btn" data-block="${esc(x.id)}">Block</button></div>`,"var(--new)")).join("") + `</div>`;
+  const cl = ds.filter(x=>x.vv==="cleared");
+  const anyHuman = cl.some(x=>byFor(x).human);
+  if(cl.length) h += `<details class="cleared" ${anyHuman?'open':''}><summary>Cleared by precedent <span class="n" style="font-weight:400;color:var(--muted)">${cl.length}</span></summary>` +
+    cl.map(x=>{const b=byFor(x);return `<div class="item quiet" style="--c:${b.human?'var(--sig)':'var(--ok)'}"><div class="top"><span class="d">${esc(x.decision)}</span><span class="by ${b.human?'human':''}">${esc(b.txt)}</span></div></div>`}).join("") + `</details>`;
+  const bls = ds.filter(x=>x.vv==="blocked");
+  if(bls.length) h += `<div class="group" style="margin-top:22px"><h2>Blocked <span class="n">${bls.length}</span></h2>` +
+    bls.map(x=>`<div class="item quiet" style="--c:var(--bad)"><div class="top"><span class="d">${esc(x.decision)}</span><span class="blocked-line">Blocked by ${esc(S.blocked[x.id].who)}, ${timeStr(S.blocked[x.id].at)} <button class="btn" style="padding:0 8px;margin-left:6px" data-unblock="${esc(x.id)}">Undo</button></span></div></div>`).join("") + `</div>`;
+  const modes = `<div class="modes" role="group" aria-label="Review mode"><button data-mode="swipe" aria-pressed="${S.mode==='swipe'}">Swipe</button><button data-mode="list" aria-pressed="${S.mode==='list'}">List</button></div>`;
+  $("#review").innerHTML = modes + (S.mode==="swipe" ? swipeHtml(ds) : h);
+  if(S.mode==="swipe") bindDeck();
+}
+
+/* ---- audit record ---- */
+let lastAudit = null;
+async function loadAudit(){
+  const p = pr(); if(!p) return;
+  $("#audit").innerHTML = `<div class="sheet"><p class="hint" style="text-align:left;margin:0">Building the audit record…</p></div>`;
+  try { lastAudit = await api("audit/" + p.pr_id); renderAudit(); }
+  catch(e){ $("#audit").innerHTML = ""; showError(e.message); }
+}
+function reviewerBlocks(){
+  const ids = new Set((S.verdicts[S.cur] || []).map(v => v.id));
+  return Object.entries(S.blocked).filter(([id]) => ids.has(id))
+    .map(([id, b]) => ({id, decision: findVerdict(id).decision, reviewer: b.who, at: b.at}));
+}
+function renderAudit(){
+  const a = lastAudit; if(!a || a.pr_id !== S.cur) return;
+  const row = (l, r) => `<tr><td>${l}</td><td>${r}</td></tr>`;
+  const none = msg => row(msg, "");
+  const mine = Object.fromEntries(reviewerBlocks().map(b => [b.id, b]));
+  const blocked = a.blocked.map(b => ({...b, by: mine[b.id]}));
+  Object.values(mine).forEach(m => { if(!blocked.some(b => b.id === m.id)) blocked.push({id:m.id, decision:m.decision, evidence_ids:[], by:m}); });
+  const ck = a.checkpoints.map(c => `<code>${esc(c)}</code>`).join(", ");
+  $("#audit").innerHTML = `<div class="sheet">
+    <h3>Signed by a human</h3><table>${a.human_approved.length ? a.human_approved.map(h => row(
+      `${esc(h.id)} ${esc(h.decision)}`, `<span style="color:var(--sig)">${esc(h.reviewer)}, ${timeStr(h.at)}</span> · ${esc(h.precedent_id)}`)).join("")
+      : none("No sign-offs yet. Sign off a new decision on the Review tab.")}</table>
+    <h3>Cleared by precedent</h3><table>${a.precedent_cleared.map(c => row(
+      `${esc(c.id)} ${esc(c.decision)}`, `<code>${c.precedent_ids.map(esc).join(", ")}</code>`)).join("") || none("None")}</table>
+    <h3>Blocked</h3><table>${blocked.map(b => row(`${esc(b.id)} ${esc(b.decision)}`,
+      (b.by ? `<span style="color:var(--bad)">${esc(b.by.reviewer)}, ${timeStr(b.by.at)}</span>` : `<span style="color:var(--bad)">Conflicts with memory</span>`) +
+      (b.evidence_ids.length ? ` · <code>${b.evidence_ids.map(esc).join(", ")}</code>` : ""))).join("") || none("None yet")}</table>
+    <p class="legend" style="margin-top:14px">Checkpoint ${ck || "–"} · generated ${timeStr(a.generated_at)}</p>
+    <div class="acts" style="margin-top:10px"><button class="btn" id="dl">Download JSON</button></div></div>`;
+}
+function downloadAudit(){
+  if(!lastAudit) return;
+  // The Contract record, plus blocks made in this browser (the Contract has no block call yet).
+  const out = {...lastAudit, reviewer_blocks: reviewerBlocks()};
+  const url = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], {type:"application/json"}));
+  const a = Object.assign(document.createElement("a"), {href:url, download:`signoff-audit-pr${lastAudit.pr_id}.json`});
+  document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 1000);
+}
+
+/* ---- memory graph (3D) ----
+   Project -> one edge per PR (change) -> its decisions -> what Cognee recalled for each.
+   Built from the Contract only: extract() per PR, graph() per decision, merged here.
+   Drawn on a plain canvas with a small 3D force layout: drag to rotate, scroll to zoom, click a node. */
+const PAL = {
+  bad:{fill:"#FCE9EE", stroke:"#E05D7B", text:"#C24764"}, ok:{fill:"#E2F5EF", stroke:"#22A383", text:"#178568"},
+  sig:{fill:"#ECECFC", stroke:"#5B5BD6", text:"#4A4AC0"}, mem:{fill:"#E3F1FA", stroke:"#3A9BD5", text:"#20709F"},
+  new:{fill:"#FDF1DD", stroke:"#E09A2E", text:"#B87513"}, ink:{fill:"#283149", stroke:"#283149", text:"#283149"},
+};
+// Edge names from both backends: the mock ("contradicts", "cleared_by", ...) and signoff/core.py
+// ("conflicts with", "supported by", "related to", "touches", "flagged by").
+const BAD_EDGES = new Set(["contradicts","violates","conflicts with","flagged by"]);
+const OK_EDGES = new Set(["follows","cleared_by","supports","supported by"]);
+const HUMAN_P = /^P-\d+$/;
+const G = {nodes:[], edges:[], byId:{}, adj:{}, parent:{}, yaw:-0.6, pitch:0.35, zoom:1, spin:true,
+           hover:null, sel:null, raf:0, decisions:{}, graphs:{}, graphsStale:false, load:0, canvas:null, dirty:true};
+
+function decisionState(id, edges){
+  const v = findVerdict(id);
+  if(v) return state(v);
+  if(S.blocked[id]) return "blocked";
+  const out = edges.filter(e => e.source === id).map(e => e.label);
+  if(out.includes("became") || edges.some(e => e.target === id && HUMAN_P.test(e.source))) return "signed";
+  if(out.some(l => BAD_EDGES.has(l))) return "conflict";
+  if(out.some(l => OK_EDGES.has(l))) return "cleared";
+  return "new";
+}
+const STATE_PAL = {conflict:PAL.new, new:PAL.new, blocked:PAL.bad, cleared:PAL.ok, signed:PAL.sig, saving:PAL.sig};
+PAL.mute = {fill:"#EEF0F6", stroke:"#9AA4B2", text:"#6A7391"};
+
+// Make both backends' graphs line up: "concept:PR1-D5" is that decision, "concept:api/x.py" is that
+// file, and labels drop a leading "ID: " (shown separately).
+function normalizeGraph(g){
+  const map = id => {
+    if(!id.startsWith("concept:")) return id;
+    const v = id.slice(8);
+    if(/^[A-Za-z0-9]{1,26}-D\d{1,3}$/.test(v)) return v;
+    if(/\/|\.[a-z]{1,5}(:[\d-]+)?$/i.test(v)) return "file:" + v;
+    return id;
+  };
+  const nodes = g.nodes.map(n => ({...n, id: map(n.id),
+    type: map(n.id).startsWith("file:") ? "file" : n.type,
+    label: String(n.label).startsWith(n.id + ": ") ? String(n.label).slice(n.id.length + 2) : n.label}));
+  const edges = g.edges.map(e => ({...e, source: map(e.source), target: map(e.target)}));
+  return {nodes, edges};
+}
+
+async function loadGraph(){
+  const vs = S.verdicts[S.cur] || [];
+  const focus = S.focus;
+  $("#graphpick").innerHTML = vs.map(v => `<button data-focus="${esc(v.id)}" aria-pressed="${v.id===focus}" title="${esc(v.decision)}">${esc(v.id)}</button>`).join("");
+  const token = ++G.load;
+  const progress = msg => { if(G.canvas && document.body.contains(G.canvas)) $("#graph .g3d-hint").textContent = msg;
+                            else $("#graph").innerHTML = `<p class="hint" style="text-align:left;margin:8px">${esc(msg)}</p>`; };
+  try {
+    for(const p of S.prs) if(!G.decisions[p.pr_id]) G.decisions[p.pr_id] = await api("extract/" + encodeURIComponent(p.checkpoint));
+    const all = S.prs.flatMap(p => G.decisions[p.pr_id]);
+    if(G.graphsStale){ G.graphs = {}; G.graphsStale = false; }
+    // graph() runs a live Cognee recall per decision: fetch two at a time and cache until a sign-off.
+    const todo = all.filter(d => !G.graphs[d.id]);
+    let done = all.length - todo.length;
+    if(todo.length) progress(`Recalling from Cognee… ${done} of ${all.length} decisions`);
+    const worker = async () => { for(let d; (d = todo.shift()); ){
+      G.graphs[d.id] = normalizeGraph(await api("graph/" + encodeURIComponent(d.id)));
+      if(token === G.load) progress(`Recalling from Cognee… ${++done} of ${all.length} decisions`); } };
+    await Promise.all([worker(), worker()]);
+    if(token !== G.load) return;  // a newer load started meanwhile
+    if(G.canvas && document.body.contains(G.canvas)) progress("Drag to rotate · scroll to zoom · click a node");
+    buildGraph(all.map(d => G.graphs[d.id]));
+    mountCanvas();
+    // Overview first; "See why" (S.focus) opens straight on one decision.
+    select(S.focus && G.byId[S.focus] ? S.focus : null, false);
+  } catch(e){ $("#graph").innerHTML = ""; G.canvas = null; showError(e.message); }
+}
+
+function buildGraph(graphs){
+  const old = Object.fromEntries(G.nodes.map(n => [n.id, n]));
+  const nodes = {}, edges = {};
+  const addNode = (id, label, kind, extra={}) => { if(!nodes[id]) nodes[id] = {id, label, kind, ...extra}; return nodes[id]; };
+  const addEdge = (source, target, label) => { edges[source+"|"+target] ||= {source, target, label}; };
+  addNode("PROJECT", "All changes", "project");
+  S.prs.forEach(p => {
+    addNode("PR"+p.pr_id, p.title, "pr", {pr:p});
+    addEdge("PROJECT", "PR"+p.pr_id, "change");
+    addNode(p.checkpoint, "Entire checkpoint", "checkpoint");
+    addEdge("PR"+p.pr_id, p.checkpoint, "session");
+  });
+  const allEdges = graphs.flatMap(g => g.edges);
+  graphs.forEach((g, i) => {
+    const d = S.prs.flatMap(p => G.decisions[p.pr_id].map(x => ({...x, pr:p.pr_id})))[i];
+    addNode(d.id, d.decision, "decision", {decision:d, state:decisionState(d.id, allEdges)});
+    addEdge("PR"+d.pr, d.id, "decided");
+    g.nodes.forEach(n => { if(n.type !== "decision" && n.type !== "checkpoint") addNode(n.id, n.label, n.type); });
+    g.edges.forEach(e => { if(nodes[e.source] && nodes[e.target] && e.label !== "made_in") addEdge(e.source, e.target, e.label); });
+  });
+  G.nodes = Object.values(nodes); G.edges = Object.values(edges);
+  G.byId = nodes; G.adj = {};
+  G.edges.forEach(e => { (G.adj[e.source] ||= []).push(e); (G.adj[e.target] ||= []).push(e); });
+  // BFS from the project: parent pointers (for highlighting the path) and starting positions
+  G.parent = {PROJECT:null}; const depth = {PROJECT:0}; const q = ["PROJECT"];
+  while(q.length){ const id = q.shift(); (G.adj[id]||[]).forEach(e => { const o = e.source === id ? e.target : e.source;
+    if(!(o in depth)){ depth[o] = depth[id] + 1; G.parent[o] = id; q.push(o); } }); }
+  const prs = G.nodes.filter(n => n.kind === "pr");
+  G.nodes.forEach(n => {
+    n.depth = depth[n.id] ?? 3;
+    if(old[n.id]){ Object.assign(n, {x:old[n.id].x, y:old[n.id].y, z:old[n.id].z, vx:0, vy:0, vz:0}); return; }
+    if(n.kind === "project"){ Object.assign(n, {x:0, y:0, z:0}); }
+    else if(n.kind === "pr"){ const a = 2*Math.PI*prs.indexOf(n)/prs.length; Object.assign(n, {x:Math.cos(a)*150, y:(prs.indexOf(n)%2?-30:30), z:Math.sin(a)*150}); }
+    else { const p = nodes[G.parent[n.id]] || nodes.PROJECT; const r = () => (Math.random()-.5)*120;
+           const px = p.x ?? 0, py = p.y ?? 0, pz = p.z ?? 0; const len = Math.hypot(px, py, pz) || 1;
+           Object.assign(n, {x:px + px/len*90 + r(), y:py + py/len*90 + r(), z:pz + pz/len*90 + r()}); }
+    n.vx = n.vy = n.vz = 0;
+  });
+  layout(Object.keys(old).length ? 120 : 420);
+  G.R = Math.max(120, ...G.nodes.map(n => Math.hypot(n.x, n.y, n.z)));  // radius, to fit the canvas
+}
+
+function layout(steps){
+  const N = G.nodes, rest = {change:170, decided:120, session:80};
+  for(let s = 0; s < steps; s++){
+    const cool = 1 - s/steps;
+    for(let i = 0; i < N.length; i++) for(let j = i+1; j < N.length; j++){
+      const a = N[i], b = N[j]; let dx = a.x-b.x, dy = a.y-b.y, dz = a.z-b.z;
+      const d2 = Math.max(dx*dx + dy*dy + dz*dz, 25), f = 5200/d2, d = Math.sqrt(d2);
+      dx *= f/d; dy *= f/d; dz *= f/d;
+      a.vx += dx; a.vy += dy; a.vz += dz; b.vx -= dx; b.vy -= dy; b.vz -= dz;
+    }
+    G.edges.forEach(e => { const a = G.byId[e.source], b = G.byId[e.target];
+      let dx = b.x-a.x, dy = b.y-a.y, dz = b.z-a.z; const d = Math.hypot(dx, dy, dz) || 1;
+      const f = (d - (rest[e.label] || 95)) * 0.04 / d; dx *= f; dy *= f; dz *= f;
+      a.vx += dx; a.vy += dy; a.vz += dz; b.vx -= dx; b.vy -= dy; b.vz -= dz; });
+    N.forEach(n => { if(n.kind === "project"){ n.x = n.y = n.z = n.vx = n.vy = n.vz = 0; return; }
+      n.vx -= n.x*0.002; n.vy -= n.y*0.004; n.vz -= n.z*0.002;
+      const sp = Math.hypot(n.vx, n.vy, n.vz), cap = 12*cool + 1;
+      if(sp > cap){ n.vx *= cap/sp; n.vy *= cap/sp; n.vz *= cap/sp; }
+      n.x += n.vx; n.y += n.vy; n.z += n.vz; n.vx *= .6; n.vy *= .6; n.vz *= .6; });
+  }
+}
+
+function nodeStyle(n){
+  if(n.kind === "project") return {pal:PAL.ink, r:15};
+  if(n.kind === "pr") return {pal:PAL.sig, r:12};
+  if(n.kind === "decision") return {pal:STATE_PAL[n.state] || PAL.new, r:9};
+  if(n.kind === "precedent") return {pal:HUMAN_P.test(n.id) ? PAL.sig : PAL.ok, r:7.5};
+  if(n.kind === "snyk") return {pal:PAL.bad, r:6.5};
+  if(n.kind === "file" || n.kind === "concept") return {pal:PAL.mute, r:5};
+  if(n.kind === "incident") return {pal:PAL.bad, r:7.5};
+  if(n.kind === "standard"){
+    const bad = (G.adj[n.id]||[]).some(e => BAD_EDGES.has(e.label));
+    return {pal: bad ? PAL.bad : PAL.ok, r:7.5};
+  }
+  return {pal:PAL.mem, r:6.5};
+}
+const edgePal = e => BAD_EDGES.has(e.label) ? PAL.bad : OK_EDGES.has(e.label) ? PAL.ok
+  : (e.label === "became" || HUMAN_P.test(e.source) || HUMAN_P.test(e.target)) ? PAL.sig
+  : (e.label === "touches" || e.source.startsWith("concept:") || e.target.startsWith("concept:")) ? PAL.mute : (e.label === "change" || e.label === "decided") ? {stroke:"#B9BFD6", text:"#6A7391"} : PAL.mem;
+
+function mountCanvas(){
+  if(G.canvas && document.body.contains(G.canvas)){ G.dirty = true; return; }
+  $("#graph").innerHTML = `<div class="g3d"><canvas aria-label="3D memory graph: the project links to each PR, each PR to its decisions, and each decision to the incidents, standards and precedents recalled for it. Pick a node or a decision ID to see details below."></canvas>
+    <div class="g3d-tip" hidden></div>
+    <div class="g3d-ctl"><button class="btn" data-g3d="spin" aria-pressed="true">Pause rotation</button><button class="btn" data-g3d="reset">Reset view</button></div>
+    <div class="g3d-hint">Drag to rotate · scroll to zoom · click a node</div></div>`;
+  const c = G.canvas = $("#graph canvas");
+  const wrap = c.parentElement; let drag = null;
+  if(reduced()) { G.spin = false; wrap.querySelector('[data-g3d="spin"]').textContent = "Rotate"; wrap.querySelector('[data-g3d="spin"]').setAttribute("aria-pressed","false"); }
+  c.addEventListener("pointerdown", e => { drag = {x:e.clientX, y:e.clientY, moved:0, yaw:G.yaw, pitch:G.pitch}; c.setPointerCapture(e.pointerId); });
+  c.addEventListener("pointermove", e => {
+    const r = c.getBoundingClientRect();
+    if(drag){ const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
+      G.yaw = drag.yaw + dx*0.008; G.pitch = Math.max(-1.3, Math.min(1.3, drag.pitch + dy*0.008)); G.dirty = true; }
+    const h = hit(e.clientX - r.left, e.clientY - r.top);
+    if(h !== G.hover){ G.hover = h; G.dirty = true; }
+    c.style.cursor = drag && drag.moved > 3 ? "grabbing" : h ? "pointer" : "grab";
+    const tip = wrap.querySelector(".g3d-tip");
+    if(h && !(drag && drag.moved > 3)){ tip.hidden = false; tip.innerHTML = `<b>${esc(h.kind === "pr" ? "#" + h.pr.pr_id : h.id)}</b> ${esc(h.label)}`;
+      tip.style.left = Math.min(e.clientX - r.left + 14, r.width - 250) + "px"; tip.style.top = (e.clientY - r.top + 14) + "px"; }
+    else tip.hidden = true;
+  });
+  c.addEventListener("pointerup", e => { if(drag && drag.moved <= 3){ const r = c.getBoundingClientRect(); const h = hit(e.clientX - r.left, e.clientY - r.top); select(h ? h.id : null, true); } drag = null; });
+  c.addEventListener("pointerleave", () => { G.hover = null; wrap.querySelector(".g3d-tip").hidden = true; G.dirty = true; });
+  c.addEventListener("wheel", e => { e.preventDefault(); G.zoom = Math.max(.5, Math.min(2.6, G.zoom * Math.exp(-e.deltaY*0.0012))); G.dirty = true; }, {passive:false});
+  new ResizeObserver(() => G.dirty = true).observe(c);
+  cancelAnimationFrame(G.raf);
+  const tick = () => { if(!document.body.contains(c)) return;
+    if(G.spin && !drag && !$("#memory").hidden){ G.yaw += 0.0025; G.dirty = true; }
+    if(G.dirty && !$("#memory").hidden) draw();
+    G.raf = requestAnimationFrame(tick); };
+  tick();
+}
+
+// Rotate (yaw, pitch) and apply perspective; returns unscaled screen offsets. draw() fits them to the canvas.
+function rotate(n){
+  const cy = Math.cos(G.yaw), sy = Math.sin(G.yaw), cp = Math.cos(G.pitch), sp = Math.sin(G.pitch);
+  const x1 = n.x*cy - n.z*sy, z1 = n.x*sy + n.z*cy;
+  const y2 = n.y*cp - z1*sp, z2 = n.y*sp + z1*cp;
+  const cam = 4 * G.R, k = cam/(cam - z2);
+  return {x: x1*k, y: y2*k, z: z2, k};
+}
+function hit(mx, my){
+  let best = null;
+  G.nodes.forEach(n => { const p = n._p; if(!p) return; const r = nodeStyle(n).r * Math.max(.6, p.s) + 5;
+    if((mx-p.x)**2 + (my-p.y)**2 < r*r && (!best || p.z > best._p.z)) best = n; });
+  return best;
+}
+// Selected node, its neighbours, and each of their paths back to the project (lit nodes + lit edges).
+function highlightSet(){
+  const id = G.sel; if(!id) return null;
+  const set = new Set([id]), edges = new Set();
+  (G.adj[id]||[]).forEach(e => { if(e.label === "session") return; set.add(e.source); set.add(e.target); edges.add(e); });
+  [...set].forEach(n => { for(let c = n, p = G.parent[c]; p; c = p, p = G.parent[p]){
+    set.add(p); (G.adj[c]||[]).forEach(e => { if((e.source === p && e.target === c) || (e.source === c && e.target === p)) edges.add(e); }); } });
+  set.edges = edges;
+  return set;
+}
+
+function draw(){
+  G.dirty = false;
+  const c = G.canvas, dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if(c.width !== W*dpr || c.height !== H*dpr){ c.width = W*dpr; c.height = H*dpr; }
+  const ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const rot = G.nodes.map(rotate);
+  // Fit the bounding box (eased, so rotation stays smooth); leave room for labels on the right.
+  const xs = rot.map(r => r.x), ys = rot.map(r => r.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const target = {f: Math.min((W - 190) / Math.max(1, x1 - x0), (H - 80) / Math.max(1, y1 - y0)), cx: (x0 + x1)/2, cy: (y0 + y1)/2};
+  const ease = (a, b) => a === undefined ? b : a + (b - a) * 0.08;
+  G.fit = ease(G.fit, target.f); G.cx = ease(G.cx, target.cx); G.cy = ease(G.cy, target.cy);
+  if(Math.abs(target.f - G.fit) > 0.001 || Math.abs(target.cx - G.cx) > 0.5) G.dirty = true;
+  const f = G.fit * G.zoom, ox = W/2 - 55, oy = H/2;
+  G.nodes.forEach((n, i) => { const r = rot[i]; n._p = {x: ox + (r.x - G.cx)*f, y: oy + (r.y - G.cy)*f, z: r.z, s: r.k * Math.min(1.25, Math.max(.8, f))}; });
+  const zs = G.nodes.map(n => n._p.z), zmin = Math.min(...zs), zmax = Math.max(...zs);
+  const fog = z => .35 + .65 * (zmax === zmin ? 1 : (z - zmin)/(zmax - zmin));
+  const hl = highlightSet();
+  // lit edges: those touching the selected node, plus its path back to the project
+  const onPath = e => !!hl && hl.edges.has(e);
+  // edges, far first
+  [...G.edges].sort((a, b) => (G.byId[a.source]._p.z + G.byId[a.target]._p.z) - (G.byId[b.source]._p.z + G.byId[b.target]._p.z)).forEach(e => {
+    const a = G.byId[e.source]._p, b = G.byId[e.target]._p, pal = edgePal(e), lit = onPath(e);
+    ctx.globalAlpha = hl ? (lit ? 1 : .1) : fog((a.z + b.z)/2) * .9;
+    ctx.strokeStyle = pal.stroke; ctx.lineWidth = lit ? 2.2 : BAD_EDGES.has(e.label) ? 1.6 : 1.2;
+    ctx.setLineDash(BAD_EDGES.has(e.label) ? [6, 5] : []);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    if(lit){ ctx.setLineDash([]); ctx.font = '500 11px "JetBrains Mono", monospace'; ctx.textAlign = "center";
+      const mx = (a.x + b.x)/2, my = (a.y + b.y)/2 - 6;
+      ctx.lineWidth = 4; ctx.strokeStyle = "#fff"; ctx.strokeText(e.label, mx, my); ctx.fillStyle = pal.text; ctx.fillText(e.label, mx, my); }
+  });
+  ctx.setLineDash([]);
+  // nodes, far first
+  [...G.nodes].sort((a, b) => a._p.z - b._p.z).forEach(n => {
+    const p = n._p, {pal, r: r0} = nodeStyle(n), r = r0 * Math.max(.6, p.s);
+    const lit = !hl || hl.has(n.id), focus = n.id === G.sel || n === G.hover;
+    ctx.globalAlpha = lit ? (hl ? 1 : fog(p.z)) : .18;
+    if(focus){ ctx.beginPath(); ctx.arc(p.x, p.y, r + 6, 0, 7); ctx.fillStyle = pal.fill; ctx.fill(); }
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7);
+    ctx.fillStyle = n.kind === "project" ? "#283149" : n.kind === "pr" ? pal.stroke : pal.fill; ctx.fill();
+    ctx.lineWidth = focus ? 2.4 : 1.5; ctx.strokeStyle = pal.stroke; ctx.stroke();
+    if(n.kind === "project"){ ctx.fillStyle = "#fff"; ctx.fillRect(p.x - r*.32, p.y - r*.32, r*.64, r*.64); }
+    // labels: big nodes always, small ones when lit, near or focused
+    const minor = n.kind === "ticket" || n.kind === "checkpoint" || n.kind === "file" || n.kind === "concept";
+    const show = !minor || focus || (hl && lit) || (!hl && fog(p.z) > .7);
+    if(!show) return;
+    const name = n.kind === "project" ? "Project" : n.kind === "pr" ? `#${n.pr.pr_id} ${clip(n.label, 20)}`
+      : n.kind === "checkpoint" ? "checkpoint" : n.kind === "snyk" ? "Snyk"
+      : n.kind === "file" ? clip(n.id.slice(5).split("/").pop(), 22) : n.kind === "concept" ? clip(n.id.slice(8), 22) : n.id;
+    ctx.font = (n.kind === "pr" || n.kind === "project" ? '600 12.5px "IBM Plex Sans", sans-serif' : '600 11.5px "JetBrains Mono", monospace');
+    ctx.textAlign = "left"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(255,255,255,.92)";
+    ctx.strokeText(name, p.x + r + 5, p.y + 4); ctx.fillStyle = n.kind === "project" || n.kind === "pr" ? "#283149" : pal.text; ctx.fillText(name, p.x + r + 5, p.y + 4);
+  });
+  ctx.globalAlpha = 1;
+}
+const clip = (t, n) => t.length > n ? t.slice(0, n-1) + "…" : t;
+
+function select(id, user){
+  G.sel = id && G.byId[id] ? id : null; G.dirty = true;
+  if(G.sel && G.byId[G.sel].kind === "decision") S.focus = G.sel;
+  document.querySelectorAll("#graphpick button").forEach(b => b.setAttribute("aria-pressed", b.dataset.focus === G.sel));
+  if(user && G.sel){ G.spin = false; const b = document.querySelector('[data-g3d="spin"]'); if(b){ b.textContent = "Rotate"; b.setAttribute("aria-pressed","false"); } }
+  renderDetail();
+}
+function renderDetail(){
+  const n = G.sel && G.byId[G.sel], el = $("#graphtitle");
+  if(!n){ el.innerHTML = `Team memory across <b>${S.prs.length} PRs</b>: each PR links to its decisions, and each decision to what Cognee recalled. Pick a node.`; return; }
+  const links = (G.adj[n.id]||[]).filter(e => e.source === n.id && e.label !== "session")
+    .map(e => ({e, o:G.byId[e.target]}));
+  const back = (G.adj[n.id]||[]).filter(e => e.target === n.id && e.label !== "change" && e.label !== "decided").map(e => ({e, o:G.byId[e.source]}));
+  const li = ({e, o}, verb) => `<li>${esc(verb || e.label.replace("_", " "))} <code>${esc(o.kind === "pr" ? "#" + o.pr.pr_id : o.id)}</code> ${esc(o.label)}</li>`;
+  if(n.kind === "decision"){
+    const phrase = {conflict:"conflicts with team memory", blocked:"was blocked", cleared:"was cleared",
+                    signed:"became precedent", new:"has no precedent yet"}[n.state];
+    const ev = links.filter(x => x.e.label !== "decided");
+    el.innerHTML = `Why <b>“${esc(n.label)}”</b> ${phrase}
+      <span class="g3d-sub">${esc(n.id)} in #${esc(n.decision.id.split("-")[0].slice(2))} · ${why({why:n.decision.why})}</span>
+      ${ev.length ? `<ul class="ev">${ev.map(x => li(x)).join("")}</ul>` : `<span class="g3d-sub">Nothing relevant in team memory.</span>`}`;
+  } else if(n.kind === "pr"){
+    const ds = links.filter(x => x.e.label === "decided").map(x => x.o);
+    const count = k => ds.filter(d => d.state === k).length;
+    el.innerHTML = `<b>#${esc(n.pr.pr_id)} ${esc(n.label)}</b>
+      <span class="g3d-sub">${esc(n.pr.lines_changed)} lines changed · ${ds.length} decisions: ${count("cleared")} cleared, ${count("signed")} signed, ${count("conflict")+count("blocked")} conflict, ${count("new")} new</span>`;
+  } else if(n.kind === "project"){
+    renderDetailEmpty();
+  } else {
+    el.innerHTML = `<b>${esc(n.id)}</b> ${esc(n.label)}<span class="g3d-sub">${esc(n.kind)} recalled from Cognee</span>
+      ${back.length ? `<ul class="ev">${back.map(x => `<li><code>${esc(x.o.id)}</code> ${esc(x.e.label.replace("_", " "))} this · ${esc(x.o.label)}</li>`).join("")}</ul>` : ""}`;
+  }
+}
+function renderDetailEmpty(){ const s = G.sel; G.sel = null; renderDetail(); G.sel = s; }
+
+/* ---- ask ---- */
+async function ask(){
+  const q = $("#q").value.trim(); if(!q) return;
+  const box = $("#answer"); box.hidden = false;
+  box.innerHTML = `<span class="hint">Recalling from team memory…</span>`;
+  $("#askbtn").disabled = true;
+  try {
+    const a = await api("ask", {question:q});
+    const chip = s => `<span class="chip ${/^P-\d+$/.test(s.id)?'human':''}" title="${esc(s.type)} ${esc(s.id)}">${s.type==="checkpoint" ? "checkpoint " + esc(s.id.slice(0,5)) + "…" : esc(s.id)}</span>`;
+    box.innerHTML = `${esc(a.answer)}${a.sources.length ? `<div>${a.sources.map(chip).join("")}</div>` : ""}`;
+  } catch(e){ box.hidden = true; showError(e.message); }
+  $("#askbtn").disabled = false;
+}
+function refreshTab(){
+  const open = [...document.querySelectorAll(".panel")].find(p => !p.hidden);
+  if(open?.id === "audit") loadAudit();
+  if(open?.id === "memory") loadGraph();
+}
+
+function renderPRs(){
+  $("#prlist").innerHTML = S.prs.map(p =>
+    `<button class="pr" data-pr="${esc(p.pr_id)}" aria-current="${p.pr_id===S.cur}">#${esc(p.pr_id)} ${esc(p.title)}<span>${esc(p.lines_changed)} lines changed</span></button>`).join("");
+}
+function goto(name){
+  document.querySelectorAll(".tab").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===name));
+  document.querySelectorAll(".panel").forEach(p=>p.hidden=p.id!==name);
+  refreshTab();
+}
+
+document.addEventListener("click", async e=>{
+  const t = sel => e.target.closest(sel);
+  if(t("#err button")){ $("#err").hidden = true; return; }
+  const s = t("[data-sign]");
+  if(s){ s.disabled = true; await decide(s.dataset.sign, true); render(); return; }  // returns once saving starts
+  const b = t("[data-block]");
+  if(b){ await decide(b.dataset.block, false); render(); return; }
+  const u = t("[data-unblock]");
+  if(u){ delete S.blocked[u.dataset.unblock]; saveBlocked(); $("#toast").hidden = true; render(); refreshTab(); return; }
+  const sw = t("[data-swipe]");
+  if(sw){ swipeTop(sw.dataset.swipe==="right"?1:-1); return; }
+  const md = t("[data-mode]");
+  if(md){ S.mode = md.dataset.mode; render(); return; }
+  const w = t("[data-why]");
+  if(w){ S.focus = w.dataset.why; goto("memory"); return; }
+  const f = t("[data-focus]");
+  if(f){ select(f.dataset.focus, true); return; }
+  const g = t("[data-g3d]");
+  if(g){ if(g.dataset.g3d === "reset"){ G.yaw = -0.6; G.pitch = 0.35; G.zoom = 1; select(null, false); }
+         else { G.spin = !G.spin; g.textContent = G.spin ? "Pause rotation" : "Rotate"; g.setAttribute("aria-pressed", G.spin); }
+         G.dirty = true; return; }
+  if(t("#dl")){ downloadAudit(); return; }
+  if(t("#retry")){ loadPR(); return; }
+  const p = t("[data-pr]");
+  if(p){ S.cur = +p.dataset.pr; S.focus = null; render(); loadPR(); return; }
+  const tab = t(".tab, [data-goto]");
+  if(tab){ goto(tab.dataset.tab||tab.dataset.goto); return; }
+  if(e.target.id==="mem"){ S.memory=!S.memory; e.target.setAttribute("aria-checked",S.memory);
+    $("#memsub").textContent = S.memory ? "Decisions are checked against past incidents, standards and sign-offs."
+                                        : "Off: nothing is recalled, so every decision needs you.";
+    S.verdicts = {}; loadPR(); return; }
+});
+$("#askform").addEventListener("submit", e => { e.preventDefault(); ask(); });
+document.addEventListener("keydown", e=>{
+  if(S.mode!=="swipe" || $("#review").hidden || $("#confirm").open || e.target.matches("input") || e.repeat) return;
+  if(e.key==="ArrowRight"){ e.preventDefault(); swipeTop(1); }
+  if(e.key==="ArrowLeft"){ e.preventDefault(); swipeTop(-1); }
+});
+$("#rev").value = localStorage.getItem("signoff.reviewer") || "Priya";
+$("#rev").addEventListener("input", ()=>localStorage.setItem("signoff.reviewer", $("#rev").value));
+
+(async function init(){
+  try {
+    const cfg = await api("config");
+    $("#modenote").textContent = cfg.mock ? "Sample data (mock backend)" : "Live: Cognee team memory";
+    $("#modenote").classList.toggle("live", !cfg.mock);
+    S.prs = await api("prs");
+    S.cur = S.prs.length ? S.prs[0].pr_id : null;
+    renderPRs(); render(); loadMetrics();
+    if(S.cur) loadPR();
+    // Who signed each precedent, so "P-21 · signed by Priya" shows on any PR, even after a restart.
+    S.prs.forEach(p => loadSigners(p.pr_id).then(render).catch(()=>{}));
+  } catch(e){ showError(e.message); }
+})();
+</script>
+</body>
+</html>
