@@ -5,6 +5,8 @@
     python -m signoff.cli extract --pr 1       decisions in a PR's Entire checkpoint
     python -m signoff.cli review --pr 1 [--no-memory]   verdict per decision
     python -m signoff.cli signoff --pr 1 --decision PR1-D5 --reviewer k.mude
+    python -m signoff.cli audit --pr 1 [--markdown FILE]
+    python -m signoff.cli graph --decision PR1-D4
 """
 
 from __future__ import annotations
@@ -25,21 +27,12 @@ def _load(_: argparse.Namespace) -> None:
 
 
 def _ask(args: argparse.Namespace) -> None:
-    from signoff import memory
+    from signoff import core
 
     question = " ".join(args.question)
-    answers, items = memory.answer(question)
-    print(f"Q: {question}\n")
-    for dataset, text in answers:
-        print(f"[{dataset}] {text}\n")
-    if not answers:
-        print("No answer found in team memory.\n")
-    print("Closest items recalled from Cognee (distance, lower is closer):")
-    for item in items:
-        score = f"{item.score:.2f}" if item.score is not None else "  - "
-        print(f"  {score}  [{item.type}] {item.id}: {item.title}")
-    if not items:
-        print("  (none)")
+    result = core.ask(question)
+    print(f"Q: {question}\n\n{result.answer}\n")
+    print("Sources (from Cognee): " + (", ".join(f"{s.id} [{s.type}]" for s in result.sources) or "none"))
 
 
 def _extract(args: argparse.Namespace) -> None:
@@ -82,6 +75,28 @@ def _signoff(args: argparse.Namespace) -> None:
     print(f"  {v.decision}")
 
 
+def _audit(args: argparse.Namespace) -> None:
+    from signoff import core
+
+    text = core.audit_markdown(args.pr)
+    if args.markdown:
+        with open(args.markdown, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        print(f"Wrote {args.markdown}")
+    else:
+        print(text)
+
+
+def _graph(args: argparse.Namespace) -> None:
+    from signoff import core
+
+    g = core.graph(args.decision)
+    labels = {n.id: n.label for n in g.nodes}
+    print(f"{len(g.nodes)} nodes, {len(g.edges)} edges")
+    for e in g.edges:
+        print(f"  {labels[e.source]}  --{e.label}-->  {labels[e.target]}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m signoff.cli", description="Signoff backend CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -107,6 +122,14 @@ def main(argv: list[str] | None = None) -> int:
     so.add_argument("--decision", required=True)
     so.add_argument("--reviewer", required=True)
     so.set_defaults(func=_signoff)
+
+    au = sub.add_parser("audit", help="change-review evidence for a PR")
+    au.add_argument("--pr", type=int, required=True)
+    au.add_argument("--markdown", help="write the Markdown record to this file")
+    au.set_defaults(func=_audit)
+    gr = sub.add_parser("graph", help="decision -> evidence -> related items")
+    gr.add_argument("--decision", required=True)
+    gr.set_defaults(func=_graph)
 
     args = parser.parse_args(argv)
     try:

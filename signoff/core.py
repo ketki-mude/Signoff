@@ -1,6 +1,6 @@
 """Signoff backend: implements the Contract in CLAUDE.md. The UI imports only this module.
 
-Implemented so far: list_prs, extract, check, sign_off. audit, graph, metrics and ask follow.
+Implemented so far: list_prs, extract, check, sign_off, audit, graph, ask. metrics follows.
 """
 
 from __future__ import annotations
@@ -18,7 +18,8 @@ from signoff import memory as team_memory
 from signoff.config import CACHE_DIR
 from signoff.memory import MemoryItem
 from signoff.models import (
-    Decision, Evidence, PRSummary, SignoffError, SnykFinding, Verdict, require_checkpoint_id,
+    Answer, AuditRecord, Blocked, Decision, Evidence, Graph, GraphEdge, GraphNode, HumanApproval,
+    PrecedentCleared, PRSummary, SignoffError, SnykFinding, Source, Verdict, require_checkpoint_id,
 )
 
 RECALL_TOP_K = 6
@@ -222,3 +223,148 @@ def sign_off(pr_id: int, decision_id: str, reviewer: str) -> Verdict:
 
     return Verdict(**decision.model_dump(), verdict="cleared", snyk=current.snyk, precedent_id=precedent_id,
                    evidence=[Evidence(type="precedent", id=precedent_id, text=text)])
+
+
+# --- audit ------------------------------------------------------------------
+
+AUDIT_LABEL = "Change-review evidence (supports SOC 2 CC8.1)"
+
+
+def _audit(pr_id: int) -> tuple[AuditRecord, list[Verdict]]:
+    pr = get_pr(pr_id)
+    results = check(extract(pr.checkpoint))
+    signed = {p["decision_id"]: p for p in precedents() if p.get("pr_id") == pr_id}
+    approved = [
+        HumanApproval(id=v.id, decision=v.decision, reviewer=signed[v.id]["reviewer"],
+                      at=signed[v.id]["at"], precedent_id=signed[v.id]["id"])
+        for v in results if v.id in signed
+    ]
+    record = AuditRecord(
+        pr_id=pr_id,
+        human_approved=approved,
+        precedent_cleared=[
+            PrecedentCleared(id=v.id, decision=v.decision, precedent_ids=[e.id for e in v.evidence])
+            for v in results if v.verdict == "cleared" and v.id not in signed
+        ],
+        blocked=[
+            Blocked(id=v.id, decision=v.decision, evidence_ids=[e.id for e in v.evidence])
+            for v in results if v.verdict == "conflict"
+        ],
+        checkpoints=[pr.checkpoint],
+        generated_at=_now(),
+    )
+    return record, results
+
+
+def audit(pr_id: int) -> AuditRecord:
+    """What a human approved vs. what precedent cleared vs. what is blocked, for one PR."""
+    return _audit(pr_id)[0]
+
+
+def audit_markdown(pr_id: int) -> str:
+    """The audit record as Markdown, for a PR comment or an evidence folder."""
+    record, results = _audit(pr_id)
+    pr = get_pr(pr_id)
+
+    def d(text: str) -> str:
+        return text.rstrip(". ")
+    done = {a.id for a in record.human_approved} | {c.id for c in record.precedent_cleared} | {
+        b.id for b in record.blocked}
+    pending = [v for v in results if v.id not in done]
+    lines = [
+        f"# {AUDIT_LABEL}", "",
+        f"PR #{pr.pr_id}: {pr.title} ({pr.lines_changed} lines changed, {len(results)} decisions)  ",
+        f"Agent session: Entire checkpoint {', '.join(record.checkpoints)}  ",
+        f"Generated: {record.generated_at}", "",
+        "This record shows how each decision in the change was reviewed. It is evidence for a "
+        "change-management control; it does not by itself establish compliance.", "",
+        f"## Approved by a human ({len(record.human_approved)})",
+    ]
+    lines += [f"- **{a.id}** {d(a.decision)}: approved by {a.reviewer} at {a.at}, saved as precedent {a.precedent_id}"
+              for a in record.human_approved] or ["- none"]
+    lines += ["", f"## Cleared by precedent or standard ({len(record.precedent_cleared)})"]
+    lines += [f"- **{c.id}** {d(c.decision)}: {', '.join(c.precedent_ids)}" for c in record.precedent_cleared] or ["- none"]
+    lines += ["", f"## Blocked: conflicts with team memory ({len(record.blocked)})"]
+    lines += [f"- **{b.id}** {d(b.decision)}: {', '.join(b.evidence_ids)}" for b in record.blocked] or ["- none"]
+    lines += ["", f"## Waiting for human review ({len(pending)})"]
+    lines += [f"- **{v.id}** {d(v.decision)}" for v in pending] or ["- none"]
+    return "\n".join(lines) + "\n"
+
+
+# --- graph ------------------------------------------------------------------
+
+_PR_PREFIX = re.compile(r"PR(\d+)-D\d+")
+
+
+def _decision_by_id(decision_id: str) -> Decision:
+    match = _PR_PREFIX.fullmatch(decision_id or "")
+    if not match:
+        raise SignoffError(f"Unknown decision ID '{decision_id}'. Expected something like PR1-D4.")
+    return _find_decision(int(match.group(1)), decision_id)[1]
+
+
+_ID_TYPES = (("INC-", "incident"), ("TCK-", "ticket"), ("STD-", "standard"), ("P", "precedent"))
+
+
+def _type_of(node_id: str) -> str:
+    if node_id.startswith("concept:"):
+        return "concept"
+    return next((kind for prefix, kind in _ID_TYPES if node_id.startswith(prefix)), "checkpoint")
+
+
+def graph(decision_id: str) -> Graph:
+    """Decision -> files and evidence recalled from Cognee -> items those link to."""
+    verdict = check([_decision_by_id(decision_id)])[0]
+    nodes: dict[str, GraphNode] = {
+        verdict.id: GraphNode(id=verdict.id, label=f"{verdict.id}: {verdict.decision}", type="decision")}
+    edges: list[GraphEdge] = []
+    for f in verdict.files:
+        nodes[f"file:{f}"] = GraphNode(id=f"file:{f}", label=f, type="file")
+        edges.append(GraphEdge(source=verdict.id, target=f"file:{f}", label="touches"))
+
+    link = {"cleared": "supported by", "conflict": "conflicts with"}.get(verdict.verdict, "related to")
+    datasets = {team_memory.TYPE_TO_DATASET.get(e.type) for e in verdict.evidence} - {None}
+    stored = {i.id: i for d in sorted(datasets) for i in team_memory.stored_items(d)}
+    for e in verdict.evidence:
+        item = stored.get(e.id)
+        nodes[e.id] = GraphNode(id=e.id, label=f"{e.id}: {item.title if item else e.text[:60]}", type=e.type)
+        edges.append(GraphEdge(source=verdict.id, target=e.id, label=link))
+        for ref in (item.related if item else []):
+            if ref in (verdict.id, *verdict.files):
+                continue
+            ref_id = ref if team_memory.find_ids(ref) == [ref] else f"concept:{ref}"
+            if ref_id not in nodes:
+                nodes[ref_id] = GraphNode(id=ref_id, label=ref, type=_type_of(ref_id))
+            edges.append(GraphEdge(source=e.id, target=ref_id, label="related to"))
+    if verdict.snyk:
+        sid = f"snyk:{verdict.id}"
+        nodes[sid] = GraphNode(id=sid, label=f"Snyk {verdict.snyk.severity}: {verdict.snyk.rule}", type="snyk")
+        edges.append(GraphEdge(source=verdict.id, target=sid, label="flagged by"))
+    return Graph(nodes=list(nodes.values()), edges=edges)
+
+
+# --- ask --------------------------------------------------------------------
+
+ASK_PROMPT = """You answer a question about the team's engineering memory.
+You get answers that Cognee produced from each relevant dataset, and the memory items it recalled.
+Write one short, direct answer that combines them. Use only this material; do not guess.
+Put the IDs of the items you relied on in source_ids, exactly as given. If the material does not
+answer the question, say so plainly and leave source_ids empty."""
+
+
+class _AskResult(BaseModel):
+    answer: str
+    source_ids: list[str] = Field(default_factory=list)
+
+
+def ask(question: str) -> Answer:
+    """Answer from Cognee memory (live recall + graph completion), with sources."""
+    per_dataset, items = team_memory.answer(question)
+    if not per_dataset and not items:
+        return Answer(answer="Team memory has nothing on that yet.", sources=[])
+    material = "\n".join(f"[{ds} answer] {text}" for ds, text in per_dataset) + "\n\nRecalled items:\n" + \
+        "\n".join(f"- ID: {i.id} | type: {i.type} | {i.title}\n  {i.text}" for i in items)
+    result = llm.chat_json(ASK_PROMPT, f"Question: {question}\n\n{material}", _AskResult)
+    recalled = {i.id: i for i in items}
+    sources = [Source(type=recalled[s].type, id=s) for s in dict.fromkeys(result.source_ids) if s in recalled]
+    return Answer(answer=result.answer.strip(), sources=sources)
