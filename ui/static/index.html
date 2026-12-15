@@ -342,6 +342,37 @@
   .err[hidden]{display:none}
   .err button{background:none;border:none;color:inherit;padding:0 2px}
   @media (max-width:760px){.app{grid-template-columns:1fr}aside{border-right:none;border-bottom:1px solid var(--rule)}main{padding:22px}.headline{font-size:28px}}
+  /* ===== theme: same palette as docs/architecture.svg (navy #283A97, yellow #F2C85B, light blue #EEF2FB) ===== */
+  :root{
+    --paper:#EEF2FB; --dot:#D3DBF0; --sheet:#FFFFFF; --ink:#1F2A7A; --muted:#56608A; --rule:#D6DDF2;
+    --navy:#283A97; --yellow:#F2C85B;
+    --sig:#283A97;  --sig-t:#E4E9F8;   /* navy: human sign-off */
+    --ok:#4A6FD3;   --ok-t:#E8EEFC;    /* blue: cleared by memory */
+    --bad:#C8463D;  --bad-t:#FBEAE8;   /* muted red: conflict */
+    --new:#A87100;  --new-t:#FCF3D9;   /* deep yellow: needs you (dark enough to read as text) */
+    --mem:#283A97;  --mem-t:#E4E9F8;   /* navy: memory / graph */
+  }
+  body{background:var(--paper) radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0/22px 22px}
+  aside{background:#FFFFFF;backdrop-filter:none;border-right:1px solid var(--rule)}
+  .brand{color:var(--navy)}
+  .brand .logo{background:var(--navy)}
+  .brand .logo::after{background:var(--yellow)}
+  .rail::before{background:var(--navy)}
+  .saved b{background:none;-webkit-background-clip:border-box;background-clip:border-box;color:var(--navy)}
+  .pr[aria-current=true]{background:var(--paper);border-color:var(--navy)}
+  .pr:hover:not([aria-current=true]){background:var(--paper)}
+  input.rev{border-color:var(--rule)}
+  input.rev:focus{border-color:var(--navy);outline:none}
+  .switch{background:var(--navy)}
+  :focus-visible{outline-color:var(--navy)}
+  .tab[data-tab],#review,#audit,#memory,#ask{--tc:#283A97;--tt:#FFFFFF;--tl:#DCE3FA}
+  .tab,.tab[aria-selected=true]{color:var(--navy)}
+  .tab[aria-selected=true]{background:#FFFFFF;box-shadow:inset 0 3px 0 var(--navy)}
+  .tab:hover:not([aria-selected=true]){filter:none;background:#CBD5F5}
+  .panel{background:#FFFFFF;border:1px solid var(--rule);border-top:none}
+  .stage{background:#FFFFFF;border-color:var(--rule)}
+  .flow{background:repeating-linear-gradient(90deg,var(--navy) 0 6px,transparent 6px 10px)}
+  .err{background:var(--bad-t);border-color:#EFC2BD;color:#9B2F27}
 </style>
 </head>
 <body>
