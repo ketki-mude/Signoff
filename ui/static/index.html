@@ -196,6 +196,66 @@
   .ask input{background:transparent;border:none;color:#EEF1FA;font-family:"JetBrains Mono",monospace;font-size:13.5px}
   .ask input:focus-visible{outline:none}
   .ask:focus-within{box-shadow:0 0 0 3px var(--sig-t)}
+  /* ===== polish ===== */
+  .mem-sub{font-size:12.5px;color:var(--muted);margin:6px 0 0;line-height:1.45}
+  .status{margin-top:auto;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px}
+  .status::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--new)}
+  .status.live::before{background:var(--ok)}
+  .btn,.pr,.tab,.round,.modes button,.pick button{transition:background-color .15s,border-color .15s,color .15s,transform .15s}
+  .btn:hover:not(:disabled){border-color:#C9CFE0;background:#F7F8FC}
+  .btn.primary:hover:not(:disabled){background:#4C4CC4;border-color:#4C4CC4}
+  .btn.danger:hover{background:#F9DCE4;border-color:#EFB3C3}
+  .btn:disabled{opacity:.55;cursor:default}
+  .pr:hover:not([aria-current=true]){background:rgba(255,255,255,.7)}
+  .tab:hover:not([aria-selected=true]){color:var(--ink)}
+  .modes button:hover:not([aria-pressed=true]){color:var(--ink)}
+  .pick button:hover:not([aria-pressed=true]){color:var(--ink);border-color:#C9CFE0}
+  .round:hover{transform:translateY(-2px)}
+  .round:active{transform:scale(.96)}
+  .card .foot{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:12px;margin-top:auto;border-top:1px dashed var(--rule)}
+  .card .foot code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .card .foot .count{flex:none;font-family:"JetBrains Mono",monospace;font-size:11.5px}
+  .card .snyk{margin:10px 0 12px;align-self:flex-start}
+  .card .body{margin-bottom:14px}
+  .deck{margin-bottom:22px}
+  .nop{display:block;margin-top:2px;font-size:13px;color:var(--muted)}
+  .touch-only{display:none}
+  @media (hover:none){.touch-only{display:inline}.key-only{display:none}}
+  .card.ghost{color:var(--muted)}
+  .card.ghost .line{display:block;height:12px;border-radius:6px;background:var(--paper);margin:10px 0}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#EEF1FA;border-radius:12px;
+         padding:10px 12px 10px 16px;font-size:14px;display:flex;align-items:center;gap:14px;box-shadow:0 10px 30px rgba(40,49,73,.25);z-index:50;max-width:calc(100vw - 32px)}
+  .toast[hidden]{display:none}
+  @media (min-width:761px){.toast{left:calc(50% + 125px)}}
+  .toast b{font-weight:600;color:#fff}
+  .toast .p{color:#B9B9FA;font-family:"JetBrains Mono",monospace;font-size:12.5px}
+  .toast button{background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:8px;padding:3px 10px}
+  .toast button:hover{background:rgba(255,255,255,.1)}
+  @media (prefers-reduced-motion:no-preference){.toast:not([hidden]){animation:toast-in .2s ease-out}}
+  @keyframes toast-in{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+  @media (max-width:760px){
+    aside{padding:16px 18px;gap:14px}
+    .brand small,.mem-sub{display:none}
+    .status{margin-top:0}
+    .pipe{gap:6px;flex-wrap:nowrap}
+    .stage{padding:8px 10px;flex:1;min-width:0}
+    .stage b{font-size:22px}
+    .stage span{font-size:12px}
+    .flow{width:14px;flex:none}
+    .tab{padding:10px 10px}
+    .deck{width:100%}
+  }
+  .confirm{border:none;border-radius:18px;padding:0;width:min(460px,calc(100vw - 32px));color:var(--ink);
+           box-shadow:0 1px 2px rgba(40,49,73,.06),0 24px 60px rgba(40,49,73,.25)}
+  .confirm::backdrop{background:rgba(40,49,73,.35);backdrop-filter:blur(2px)}
+  .confirm form{padding:22px 24px;border-top:6px solid var(--bad)}
+  .confirm .kind{display:inline-block;background:var(--bad-t);color:var(--bad);border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600}
+  .confirm h2{font-size:19px;line-height:1.3;margin:10px 0 4px}
+  .confirm .why{font-size:13.5px;color:var(--muted);margin:12px 0 0}
+  .confirm .snyk{margin:8px 0 0}
+  .confirm .acts{justify-content:flex-end;margin-top:18px}
+  .done .made{font-size:14px;color:var(--sig);max-width:46ch;margin:0 auto 6px}
+  .done .made code{background:var(--sig-t);color:var(--sig);border-radius:6px;padding:1px 6px}
   /* memory graph decision picker */
   .pick{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
   .pick button{font-family:"JetBrains Mono",monospace;font-size:11.5px;color:var(--muted);background:var(--sheet);border:1px solid var(--rule);border-radius:999px;padding:2px 10px}
@@ -216,15 +276,19 @@
       <p class="side-h">Pull requests</p>
       <div class="rail" id="prlist"></div>
     </div>
-    <div class="toggle">
-      <span>Team memory</span>
-      <button class="switch" id="mem" role="switch" aria-checked="true" aria-label="Team memory"></button>
+    <div>
+      <div class="toggle">
+        <span>Team memory</span>
+        <button class="switch" id="mem" role="switch" aria-checked="true" aria-label="Team memory"></button>
+      </div>
+      <p class="mem-sub" id="memsub">Decisions are checked against past incidents, standards and sign-offs.</p>
     </div>
     <div class="saved"><b id="saved">–</b>of decisions cleared without a human</div>
     <div>
       <p class="side-h">Reviewer</p>
       <input class="rev" id="rev" value="" maxlength="80" aria-label="Reviewer name">
     </div>
+    <p class="status" id="modenote"></p>
   </aside>
 
   <main>
@@ -254,9 +318,19 @@
       <div class="answer" id="answer" hidden></div>
     </section>
 
-    <p class="note" id="modenote"></p>
   </main>
 </div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<dialog class="confirm" id="confirm" aria-labelledby="confirm-h">
+  <form method="dialog">
+    <span class="kind">Conflicts with team memory</span>
+    <h2 id="confirm-h"></h2>
+    <ul class="ev"></ul>
+    <div class="snyk-line"></div>
+    <p class="why">Overriding records your name against this decision in the audit record and makes it precedent for future PRs.</p>
+    <div class="acts"><button class="btn" value="cancel">Cancel</button><button class="btn danger" value="ok">Override and sign off</button></div>
+  </form>
+</dialog>
 
 <script>
 /* Signoff UI. Talks to ui/server.py, which wraps the Contract (mock or real core). */
@@ -314,20 +388,38 @@ function state(x){
 }
 function findVerdict(id){ return Object.values(S.verdicts).flat().filter(Boolean).find(v => v.id === id); }
 
+function confirmOverride(x){
+  const d = $("#confirm");
+  d.querySelector("h2").textContent = `Sign off “${x.decision}” anyway?`;
+  d.querySelector("ul").innerHTML = x.evidence.map(e => `<li>Contradicts <code>${esc(e.id)}</code> ${esc(e.text)}</li>`).join("");
+  d.querySelector(".snyk-line").innerHTML = x.snyk ? snykTag(x) : "";
+  d.returnValue = "";
+  d.showModal(); d.querySelector("[value=cancel]").focus();
+  return new Promise(res => d.addEventListener("close", () => res(d.returnValue === "ok"), {once:true}));
+}
+let toastTimer = null;
+function toast(html, undoId){
+  const t = $("#toast");
+  t.innerHTML = `<span>${html}</span>` + (undoId ? `<button data-unblock="${esc(undoId)}">Undo</button>` : "");
+  t.hidden = false; clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.hidden = true, 5000);
+}
 async function decide(id, yes, confirmed=false){
   const x = findVerdict(id);
   if(yes){
     if(!reviewer()){ showError("Enter your name under Reviewer before signing off."); $("#rev").focus(); return false; }
-    if(!confirmed && state(x) === "conflict" && !confirm(`This contradicts ${x.evidence.map(e=>e.id).join(" and ")}. Override and sign off anyway?`)) return false;
+    if(!confirmed && state(x) === "conflict" && !(await confirmOverride(x))) return false;
     try {
       const v = await api("sign_off", {pr_id:S.cur, decision_id:id, reviewer:reviewer()});
       Object.assign(x, v);
+      toast(`Signed off <b>${esc(x.decision)}</b> · became precedent <span class="p">${esc(v.precedent_id || "")}</span>`);
       await loadSigners(S.cur);
     } catch(e){ showError(e.message); return false; }
     loadMetrics();
   } else {
     S.blocked[id] = {who: reviewer() || "Reviewer", at: new Date().toISOString()};
     saveBlocked();
+    toast(`Blocked <b>${esc(x.decision)}</b>`, id);
   }
   return true;
 }
@@ -337,35 +429,40 @@ const kindOf = x => x.vv === "conflict";
 const evList = x => `<ul class="ev">${x.evidence.map(e=>`<li>Contradicts <code>${esc(e.id)}</code> ${esc(e.text)}</li>`).join("")}</ul>`;
 const snykTag = (x, style="") => x.snyk ? `<span class="snyk" style="${style}">Snyk ${esc(x.snyk.severity)} · line ${esc(x.snyk.line)}</span>` : "";
 const files = x => esc((x.files||[]).join(", "));
+const why = x => esc(String(x.why || "").replace(/^(Agent:\s*)['"‘“](.*)['"’”]\s*$/s, "$1“$2”"));
 
 function swipeHtml(ds){
   const queue = ds.filter(x=>x.vv==="conflict"||x.vv==="new");
   if(!queue.length){
     const s = ds.filter(x=>x.vv==="signed").length, b = ds.filter(x=>x.vv==="blocked").length, c = ds.filter(x=>x.vv==="cleared").length;
+    const made = ds.filter(x=>x.vv==="signed").map(x=>x.precedent_id).filter(Boolean);
+    const next = S.prs[S.prs.findIndex(q => q.pr_id === S.cur) + 1];
     return `<div class="done"><div class="sig">All caught up</div><p>${c} cleared by precedent, ${s} signed by you, ${b} blocked.</p>
-      <button class="btn" data-goto="audit">View audit record</button></div>`;
+      ${made.length ? `<p class="made">Your sign-offs became precedent ${made.map(m=>`<code>${esc(m)}</code>`).join(" and ")}. Matching decisions in future PRs will clear without you.</p>` : ""}
+      <div class="acts" style="justify-content:center"><button class="btn" data-goto="audit">View audit record</button>
+      ${next ? `<button class="btn primary" data-pr="${esc(next.pr_id)}">Review #${esc(next.pr_id)} ${esc(next.title)}</button>` : ""}</div></div>`;
   }
   const card = (x,i) => {
     const conflict = kindOf(x);
     const color = conflict ? "var(--bad)" : "var(--new)";
     const tint = conflict ? "var(--bad-t)" : "var(--new-t)";
     const body = conflict
-      ? evList(x) + snykTag(x, "margin:8px 0 0;align-self:flex-start")
-      : `<p class="why" style="margin-top:12px">${S.memory?'No precedent found. Your call becomes precedent for future PRs.':'Memory is off, so nothing can be cleared.'}</p>${snykTag(x, "margin:4px 0 0;align-self:flex-start")}`;
+      ? evList(x) + snykTag(x)
+      : `<p class="why" style="margin:12px 0 0">${S.memory?'No precedent found. Your call becomes precedent for future PRs.':'Memory is off, so nothing can be cleared.'}</p>${snykTag(x)}`;
     return `<div class="card ${i===0?'top':'back'+i}" style="--c:${color};--kt:${tint};z-index:${10-i}" data-id="${esc(x.id)}" ${i===0?'tabindex="0" aria-label="'+esc(x.decision)+'. Swipe right to sign off, left to block."':''}>
       ${i===0?'<span class="stamp yes">Signed</span><span class="stamp no">Blocked</span>':''}
       <span class="head"><span class="kind">${conflict?'Conflicts with team memory':'New decision'}</span><span class="id">${esc(x.id)}</span></span>
       <span class="d">${esc(x.decision)}</span>
-      <span class="why">${esc(x.why)}</span>
-      ${body}
-      <span class="foot"><code>${files(x)}</code> · ${queue.indexOf(x)+1} of ${queue.length}</span>
+      <span class="why">${why(x)}</span>
+      <div class="body">${body}</div>
+      <span class="foot"><code title="${files(x)}">${files(x)}</code><span class="count">${queue.indexOf(x)+1} of ${queue.length}</span></span>
     </div>`;
   };
   return `<div class="deck-wrap">
     <div class="deck">${queue.slice(0,3).map(card).reverse().join("")}</div>
     <div class="swipe-btns">
       <button class="round no" data-swipe="left" aria-label="Block">✕</button>
-      <span class="hint">Swipe or use ← →</span>
+      <span class="hint"><span class="key-only">Swipe or use ← →</span><span class="touch-only">Swipe or tap</span></span>
       <button class="round yes" data-swipe="right" aria-label="Sign off">✓</button>
     </div></div>`;
 }
@@ -377,7 +474,7 @@ async function flyOut(card, dir){
   const id = card.dataset.id;
   if(dir > 0 && !reviewer()){ snapBack(card); showError("Enter your name under Reviewer before signing off."); $("#rev").focus(); return; }
   const x = findVerdict(id);
-  if(dir > 0 && state(x) === "conflict" && !confirm(`This contradicts ${x.evidence.map(e=>e.id).join(" and ")}. Override and sign off anyway?`)){ snapBack(card); return; }
+  if(dir > 0 && state(x) === "conflict" && !(await confirmOverride(x))){ snapBack(card); return; }
   card.style.transition = "transform .3s ease-in, opacity .3s";
   card.style.transform = `translateX(${dir*600}px) rotate(${dir*25}deg)`;
   card.style.opacity = "0";
@@ -391,7 +488,9 @@ function bindDeck(){
   const card = document.querySelector(".card.top"); if(!card) return;
   // Grow the deck when a decision has more text than the preview's fixed 270px card fits.
   const deck = card.parentElement; deck.style.height = "";
-  if(card.scrollHeight > card.clientHeight) deck.style.height = card.scrollHeight + "px";
+  card.style.bottom = "auto";                       // let the card take its natural height
+  const natural = card.offsetHeight; card.style.bottom = "";
+  if(natural > deck.clientHeight) deck.style.height = natural + "px";
   let x0=null, dx=0;
   card.addEventListener("pointerdown", e=>{ x0=e.clientX; dx=0; card.setPointerCapture(e.pointerId); card.style.transition="none"; });
   card.addEventListener("pointermove", e=>{
@@ -436,7 +535,10 @@ function render(){
       `<div class="stage"><b>…</b><span>${S.loading?'reading the agent’s session':'decisions found'}</span></div>`;
     $("#legend").textContent = S.loading ? "Extracting decisions and checking team memory…" : "";
     [...$("#bar").children].forEach(b=>b.style.flex=0);
-    $("#review").innerHTML = S.loading ? `<p class="hint" style="text-align:left">Extracting decisions from checkpoint <code>${esc(p.checkpoint)}</code> and checking them against team memory…</p>` :
+    $("#review").innerHTML = S.loading ? `<div class="deck-wrap"><div class="deck"><div class="card ghost" style="--c:var(--rule);--kt:var(--paper)">
+        <span class="kind">Reading the agent’s session…</span><span class="line" style="width:80%;height:18px;margin-top:16px"></span>
+        <span class="line" style="width:55%"></span><span class="line" style="width:70%"></span>
+        <span class="foot"><code>${esc(p.checkpoint)}</code><span class="count">checking team memory</span></span></div></div></div>` :
       `<div class="acts"><button class="btn" id="retry">Try again</button></div>`;
     return;
   }
@@ -456,12 +558,12 @@ function render(){
   let h = "";
   const conf = ds.filter(x=>x.vv==="conflict");
   if(conf.length) h += `<div class="group"><h2>Conflicts <span class="n">${conf.length}</span></h2>` + conf.map(x=>item(x,
-    `<div class="why">${esc(x.why)}${snykTag(x)}</div>${evList(x)}
+    `<div class="why">${why(x)}${snykTag(x)}</div>${evList(x)}
      <div class="acts"><button class="btn danger" data-block="${esc(x.id)}">Block</button><button class="btn" data-why="${esc(x.id)}">See why</button></div>`,"var(--bad)")).join("") + `</div>`;
   const nws = ds.filter(x=>x.vv==="new"||x.vv==="signed");
   if(nws.length) h += `<div class="group"><h2>Needs your sign-off <span class="n">${c("new")}</span></h2>` + nws.map(x=> x.vv==="signed"
     ? item(x, signedRow(x), "var(--sig)")
-    : item(x,`<div class="why">${esc(x.why)} ${S.memory?'No precedent found.':'Memory is off, so nothing can be cleared.'}${snykTag(x)}</div>
+    : item(x,`<div class="why">${why(x)}${snykTag(x)}<span class="nop">${S.memory?'No precedent found. Your sign-off becomes precedent for future PRs.':'Memory is off, so nothing can be cleared.'}</span></div>
        <div class="acts"><button class="btn primary" data-sign="${esc(x.id)}">Sign off</button><button class="btn" data-block="${esc(x.id)}">Block</button></div>`,"var(--new)")).join("") + `</div>`;
   const cl = ds.filter(x=>x.vv==="cleared");
   const anyHuman = cl.some(x=>byFor(x).human);
@@ -623,7 +725,7 @@ document.addEventListener("click", async e=>{
   const b = t("[data-block]");
   if(b){ await decide(b.dataset.block, false); render(); return; }
   const u = t("[data-unblock]");
-  if(u){ delete S.blocked[u.dataset.unblock]; saveBlocked(); render(); return; }
+  if(u){ delete S.blocked[u.dataset.unblock]; saveBlocked(); $("#toast").hidden = true; render(); refreshTab(); return; }
   const sw = t("[data-swipe]");
   if(sw){ swipeTop(sw.dataset.swipe==="right"?1:-1); return; }
   const md = t("[data-mode]");
@@ -634,15 +736,18 @@ document.addEventListener("click", async e=>{
   if(f){ S.focus = f.dataset.focus; loadGraph(); return; }
   if(t("#dl")){ downloadAudit(); return; }
   if(t("#retry")){ loadPR(); return; }
-  const p = t(".pr");
+  const p = t("[data-pr]");
   if(p){ S.cur = +p.dataset.pr; S.focus = null; render(); loadPR(); return; }
   const tab = t(".tab, [data-goto]");
   if(tab){ goto(tab.dataset.tab||tab.dataset.goto); return; }
-  if(e.target.id==="mem"){ S.memory=!S.memory; e.target.setAttribute("aria-checked",S.memory); S.verdicts = {}; loadPR(); return; }
+  if(e.target.id==="mem"){ S.memory=!S.memory; e.target.setAttribute("aria-checked",S.memory);
+    $("#memsub").textContent = S.memory ? "Decisions are checked against past incidents, standards and sign-offs."
+                                        : "Off: nothing is recalled, so every decision needs you.";
+    S.verdicts = {}; loadPR(); return; }
 });
 $("#askform").addEventListener("submit", e => { e.preventDefault(); ask(); });
 document.addEventListener("keydown", e=>{
-  if(S.mode!=="swipe" || $("#review").hidden || e.target.matches("input") || e.repeat) return;
+  if(S.mode!=="swipe" || $("#review").hidden || $("#confirm").open || e.target.matches("input") || e.repeat) return;
   if(e.key==="ArrowRight"){ e.preventDefault(); swipeTop(1); }
   if(e.key==="ArrowLeft"){ e.preventDefault(); swipeTop(-1); }
 });
@@ -652,7 +757,8 @@ $("#rev").addEventListener("input", ()=>localStorage.setItem("signoff.reviewer",
 (async function init(){
   try {
     const cfg = await api("config");
-    $("#modenote").textContent = cfg.mock ? "Mock backend (USE_MOCK=1) with sample data." : "Live backend: Cognee team memory.";
+    $("#modenote").textContent = cfg.mock ? "Sample data (mock backend)" : "Live: Cognee team memory";
+    $("#modenote").classList.toggle("live", !cfg.mock);
     S.prs = await api("prs");
     S.cur = S.prs.length ? S.prs[0].pr_id : null;
     renderPRs(); render(); loadMetrics();
