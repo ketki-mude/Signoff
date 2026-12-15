@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Signoff — design preview</title>
+<title>Signoff</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235B5BD6'/%3E%3Crect x='10' y='10' width='12' height='12' rx='3' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Caveat:wght@600&display=swap" rel="stylesheet">
 <style>
@@ -195,6 +196,10 @@
   .ask input{background:transparent;border:none;color:#EEF1FA;font-family:"JetBrains Mono",monospace;font-size:13.5px}
   .ask input:focus-visible{outline:none}
   .ask:focus-within{box-shadow:0 0 0 3px var(--sig-t)}
+  /* readable errors */
+  .err{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;background:var(--bad-t);border:1px solid #F5C6D2;color:#9E3550;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px}
+  .err[hidden]{display:none}
+  .err button{background:none;border:none;color:inherit;padding:0 2px}
   @media (max-width:760px){.app{grid-template-columns:1fr}aside{border-right:none;border-bottom:1px solid var(--rule)}main{padding:22px}.headline{font-size:28px}}
 </style>
 </head>
@@ -204,24 +209,22 @@
     <div class="brand"><span class="logo" aria-hidden="true"></span>Signoff<small>Review the decisions, not the diff</small></div>
     <div>
       <p class="side-h">Pull requests</p>
-      <div class="rail">
-      <button class="pr" data-pr="1" aria-current="true">#1 Add order export endpoint<span>612 lines changed</span></button>
-      <button class="pr" data-pr="2" aria-current="false">#2 Add invoice export endpoint<span>548 lines changed</span></button>
-      </div>
+      <div class="rail" id="prlist"></div>
     </div>
     <div class="toggle">
       <span>Team memory</span>
       <button class="switch" id="mem" role="switch" aria-checked="true" aria-label="Team memory"></button>
     </div>
-    <div class="saved"><b id="saved">50%</b>of decisions cleared without a human</div>
+    <div class="saved"><b id="saved">–</b>of decisions cleared without a human</div>
     <div>
       <p class="side-h">Reviewer</p>
-      <input class="rev" id="rev" value="Priya" aria-label="Reviewer name">
+      <input class="rev" id="rev" value="" maxlength="80" aria-label="Reviewer name">
     </div>
   </aside>
 
   <main>
-    <h1 id="prtitle">#1 Add order export endpoint</h1>
+    <div class="err" id="err" role="alert" hidden><span></span><button aria-label="Dismiss">✕</button></div>
+    <h1 id="prtitle"></h1>
     <div class="pipe" id="headline"></div>
     <div class="bar" id="bar"><i style="background:var(--bad)"></i><i style="background:var(--new)"></i><i style="background:var(--ok)"></i></div>
     <div class="legend" id="legend"></div>
@@ -268,50 +271,89 @@
       </div>
     </section>
 
-    <p class="note">Design preview with sample data. Not the real app.</p>
+    <p class="note" id="modenote"></p>
   </main>
 </div>
 
 <script>
-const PRS = {
-  1:{title:"#1 Add order export endpoint", lines:612, decisions:[
-    {id:"PR1-D4",d:"Removed rate limiter on /login",why:"Agent: “tests were slow”",f:"api/login.py:12-18",v:"conflict",
-      ev:[["INC-104","Login brute-force outage after limiter was disabled"],["STD-2","Auth endpoints must be rate-limited"]],snyk:"high · line 14"},
-    {id:"PR1-D5",d:"No pagination, hardcoded LIMIT 1000",why:"Agent: “export is small for now”",f:"orders/export.py:40-52",v:"new"},
-    {id:"PR1-D6",d:"Retry export job 3 times",why:"Agent: “S3 uploads fail sometimes”",f:"jobs/export.py:22-30",v:"new"},
-    {id:"PR1-D1",d:"Cache the order list",f:"orders/list.py:8",v:"cleared",by:"P12"},
-    {id:"PR1-D2",d:"Read-only replica client for export",f:"db/replica.py:3",v:"cleared",by:"STD-4"},
-    {id:"PR1-D3",d:"Stdlib csv writer",f:"orders/export.py:5",v:"cleared",by:"P03"},
-  ]},
-  2:{title:"#2 Add invoice export endpoint", lines:548, decisions:[
-    {id:"PR2-D1",d:"No pagination, hardcoded LIMIT 1000",f:"invoices/export.py:31",v:"pending",dep:"PR1-D5"},
-    {id:"PR2-D2",d:"Retry export job 3 times",f:"jobs/invoice.py:18",v:"pending",dep:"PR1-D6"},
-    {id:"PR2-D3",d:"Read-only replica client for export",f:"db/replica.py:3",v:"cleared",by:"STD-4"},
-    {id:"PR2-D4",d:"Stdlib csv writer",f:"invoices/export.py:4",v:"cleared",by:"P03"},
-  ]},
-};
-const signed = {}, blocked = {}; let pid = 22; let cur = 1; let memory = true; let mode = "swipe";
+/* Signoff UI. Talks to ui/server.py, which wraps the Contract (mock or real core). */
+const S = {prs:[], cur:null, memory:true, mode:"swipe", verdicts:{}, signers:{}, focus:null, loading:false,
+           blocked: JSON.parse(localStorage.getItem("signoff.blocked") || "{}")};
 const $ = s => document.querySelector(s);
-const nowStr = () => new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
-const reviewer = () => $("#rev").value || "Reviewer";
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const timeStr = iso => { const d = iso ? new Date(iso) : new Date(); return isNaN(d) ? esc(iso) : d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}); };
+const reviewer = () => $("#rev").value.trim();
+const pr = () => S.prs.find(p => p.pr_id === S.cur);
+const saveBlocked = () => localStorage.setItem("signoff.blocked", JSON.stringify(S.blocked));
 
-function verdict(x){
-  if(blocked[x.id]) return "blocked";
-  if(signed[x.id]) return "signed";
-  if(!memory) return "new";
-  if(x.v==="pending") return signed[x.dep] ? "cleared" : "new";
-  return x.v;
+async function api(path, body){
+  let r;
+  try {
+    r = await fetch("/api/" + path, body === undefined ? {} :
+      {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  } catch { throw new Error("Can't reach the Signoff server. Is it running?"); }
+  let data = null; try { data = await r.json(); } catch {}
+  if(!r.ok){
+    const d = data && (data.error || (Array.isArray(data.detail) ? data.detail.map(x=>x.msg).join("; ") : data.detail));
+    throw new Error(d || `Request failed (${r.status}).`);
+  }
+  return data;
 }
-function decide(id, yes){
-  const x = Object.values(PRS).flatMap(p=>p.decisions).find(d=>d.id===id);
+function showError(msg){
+  const el = $("#err"); el.querySelector("span").textContent = msg; el.hidden = false;
+}
+
+/* ---- data loading ---- */
+async function loadPR(){
+  const p = pr(); if(!p) return;
+  S.loading = true; render();
+  try {
+    const decisions = await api("extract/" + encodeURIComponent(p.checkpoint));
+    S.verdicts[p.pr_id] = await api("check", {decisions, memory:S.memory});
+    await loadSigners(p.pr_id);
+  } catch(e){ S.verdicts[p.pr_id] = S.verdicts[p.pr_id] || null; showError(e.message); }
+  S.loading = false; render(); loadMetrics();
+}
+async function loadSigners(prId){
+  const a = await api("audit/" + prId);
+  a.human_approved.forEach(h => S.signers[h.id] = h);
+}
+async function loadMetrics(){
+  try { const m = await api("metrics"); $("#saved").textContent = Math.round(m.auto_cleared_pct) + "%"; }
+  catch(e){ $("#saved").textContent = "–"; }
+}
+
+/* ---- verdict state ---- */
+function state(x){
+  if(S.blocked[x.id]) return "blocked";
+  if(x.precedent_id) return "signed";
+  return x.verdict;
+}
+function findVerdict(id){ return Object.values(S.verdicts).flat().filter(Boolean).find(v => v.id === id); }
+
+async function decide(id, yes, confirmed=false){
+  const x = findVerdict(id);
   if(yes){
-    if(verdict(x)==="conflict" && !confirm(`This contradicts ${x.ev.map(e=>e[0]).join(" and ")}. Override and sign off anyway?`)) return false;
-    signed[id] = {who:reviewer(), at:nowStr(), p:"P-"+(pid++)};
+    if(!reviewer()){ showError("Enter your name under Reviewer before signing off."); $("#rev").focus(); return false; }
+    if(!confirmed && state(x) === "conflict" && !confirm(`This contradicts ${x.evidence.map(e=>e.id).join(" and ")}. Override and sign off anyway?`)) return false;
+    try {
+      const v = await api("sign_off", {pr_id:S.cur, decision_id:id, reviewer:reviewer()});
+      Object.assign(x, v);
+      await loadSigners(S.cur);
+    } catch(e){ showError(e.message); return false; }
+    loadMetrics();
   } else {
-    blocked[id] = {who:reviewer(), at:nowStr()};
+    S.blocked[id] = {who: reviewer() || "Reviewer", at: new Date().toISOString()};
+    saveBlocked();
   }
   return true;
 }
+
+/* ---- review: swipe ---- */
+const kindOf = x => x.vv === "conflict";
+const evList = x => `<ul class="ev">${x.evidence.map(e=>`<li>Contradicts <code>${esc(e.id)}</code> ${esc(e.text)}</li>`).join("")}</ul>`;
+const snykTag = (x, style="") => x.snyk ? `<span class="snyk" style="${style}">Snyk ${esc(x.snyk.severity)} · line ${esc(x.snyk.line)}</span>` : "";
+const files = x => esc((x.files||[]).join(", "));
 
 function swipeHtml(ds){
   const queue = ds.filter(x=>x.vv==="conflict"||x.vv==="new");
@@ -321,19 +363,19 @@ function swipeHtml(ds){
       <button class="btn" data-goto="audit">View audit record</button></div>`;
   }
   const card = (x,i) => {
-    const conflict = x.vv==="conflict";
+    const conflict = kindOf(x);
     const color = conflict ? "var(--bad)" : "var(--new)";
     const tint = conflict ? "var(--bad-t)" : "var(--new-t)";
     const body = conflict
-      ? `<ul class="ev">${x.ev.map(e=>`<li>Contradicts <code>${e[0]}</code> ${e[1]}</li>`).join("")}</ul>${x.snyk?`<span class="snyk" style="margin:8px 0 0;align-self:flex-start">Snyk ${x.snyk}</span>`:''}`
-      : `<p class="why" style="margin-top:12px">${memory?'No precedent found. Your call becomes precedent for future PRs.':'Memory is off, so nothing can be cleared.'}</p>`;
-    return `<div class="card ${i===0?'top':'back'+i}" style="--c:${color};--kt:${tint};z-index:${10-i}" data-id="${x.id}" ${i===0?'tabindex="0" aria-label="'+x.d+'. Swipe right to sign off, left to block."':''}>
+      ? evList(x) + snykTag(x, "margin:8px 0 0;align-self:flex-start")
+      : `<p class="why" style="margin-top:12px">${S.memory?'No precedent found. Your call becomes precedent for future PRs.':'Memory is off, so nothing can be cleared.'}</p>${snykTag(x, "margin:4px 0 0;align-self:flex-start")}`;
+    return `<div class="card ${i===0?'top':'back'+i}" style="--c:${color};--kt:${tint};z-index:${10-i}" data-id="${esc(x.id)}" ${i===0?'tabindex="0" aria-label="'+esc(x.decision)+'. Swipe right to sign off, left to block."':''}>
       ${i===0?'<span class="stamp yes">Signed</span><span class="stamp no">Blocked</span>':''}
-      <span class="head"><span class="kind">${conflict?'Conflicts with team memory':'New decision'}</span><span class="id">${x.id}</span></span>
-      <span class="d">${x.d}</span>
-      <span class="why">${x.why||''}</span>
+      <span class="head"><span class="kind">${conflict?'Conflicts with team memory':'New decision'}</span><span class="id">${esc(x.id)}</span></span>
+      <span class="d">${esc(x.decision)}</span>
+      <span class="why">${esc(x.why)}</span>
       ${body}
-      <span class="foot"><code>${x.f}</code> · ${queue.indexOf(x)+1} of ${queue.length}</span>
+      <span class="foot"><code>${files(x)}</code> · ${queue.indexOf(x)+1} of ${queue.length}</span>
     </div>`;
   };
   return `<div class="deck-wrap">
@@ -345,19 +387,28 @@ function swipeHtml(ds){
     </div></div>`;
 }
 
-function flyOut(card, dir){
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+async function flyOut(card, dir){
   if(card.dataset.leaving) return;
   card.dataset.leaving = "1";
   const id = card.dataset.id;
-  if(!decide(id, dir>0)){ delete card.dataset.leaving; card.style.transition="transform .25s"; card.style.transform=""; resetStamps(card); return; }
+  if(dir > 0 && !reviewer()){ snapBack(card); showError("Enter your name under Reviewer before signing off."); $("#rev").focus(); return; }
+  const x = findVerdict(id);
+  if(dir > 0 && state(x) === "conflict" && !confirm(`This contradicts ${x.evidence.map(e=>e.id).join(" and ")}. Override and sign off anyway?`)){ snapBack(card); return; }
   card.style.transition = "transform .3s ease-in, opacity .3s";
   card.style.transform = `translateX(${dir*600}px) rotate(${dir*25}deg)`;
   card.style.opacity = "0";
-  setTimeout(render, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 280);
+  // On failure render() simply puts the card back on the deck.
+  await Promise.all([decide(id, dir>0, true), new Promise(r=>setTimeout(r, reduced()?0:280))]);
+  render();
 }
+function snapBack(card){ delete card.dataset.leaving; card.style.transition="transform .25s"; card.style.transform=""; card.style.opacity=""; resetStamps(card); }
 function resetStamps(card){ card.querySelectorAll(".stamp").forEach(s=>s.style.opacity=0); }
 function bindDeck(){
   const card = document.querySelector(".card.top"); if(!card) return;
+  // Grow the deck when a decision has more text than the preview's fixed 270px card fits.
+  const deck = card.parentElement; deck.style.height = "";
+  if(card.scrollHeight > card.clientHeight) deck.style.height = card.scrollHeight + "px";
   let x0=null, dx=0;
   card.addEventListener("pointerdown", e=>{ x0=e.clientX; dx=0; card.setPointerCapture(e.pointerId); card.style.transition="none"; });
   card.addEventListener("pointermove", e=>{
@@ -368,7 +419,7 @@ function bindDeck(){
   });
   const end = ()=>{ if(x0===null) return; x0=null;
     if(Math.abs(dx)>110) flyOut(card, Math.sign(dx));
-    else { card.style.transition="transform .25s"; card.style.transform=""; resetStamps(card); } };
+    else snapBack(card); };
   card.addEventListener("pointerup", end); card.addEventListener("pointercancel", end);
 }
 function swipeTop(dir){
@@ -376,78 +427,123 @@ function swipeTop(dir){
   card.querySelector(dir>0?".stamp.yes":".stamp.no").style.opacity=1;
   flyOut(card, dir);
 }
+
+/* ---- review: list + cleared ---- */
 function byFor(x){
-  if(x.v==="pending" && signed[x.dep]) return {txt:`${signed[x.dep].p} · signed by ${signed[x.dep].who}`, human:true};
-  return {txt:x.by, human:false};
+  const human = x.evidence.find(e => e.type==="precedent" && /^P-\d+$/.test(e.id));
+  if(human){
+    const src = Object.values(S.signers).find(s => s.precedent_id === human.id);
+    return {txt: src ? `${human.id} · signed by ${src.reviewer}` : `${human.id} · human sign-off`, human:true};
+  }
+  return {txt: x.evidence.map(e=>e.id).join(", ") || "precedent", human:false};
 }
+function signedRow(x){
+  const s = S.signers[x.id] || {reviewer:"Reviewer", precedent_id:x.precedent_id};
+  return `<div class="acts"><span class="sig">${esc(s.reviewer)}</span><span class="sig-meta">${s.at?timeStr(s.at)+' · ':''}became precedent ${esc(s.precedent_id||x.precedent_id)}</span></div>`;
+}
+
 function render(){
-  const pr = PRS[cur]; $("#prtitle").textContent = pr.title;
-  const ds = pr.decisions.map(x=>({...x,vv:verdict(x)}));
+  const p = pr();
+  if(!p){ $("#review").innerHTML = S.loading ? `<p class="hint">Loading…</p>` : ""; return; }
+  $("#prtitle").textContent = `#${p.pr_id} ${p.title}`;
+  document.querySelectorAll(".pr").forEach(b=>b.setAttribute("aria-current", +b.dataset.pr===S.cur));
+  const vs = S.verdicts[p.pr_id];
+  if(!vs){
+    $("#headline").innerHTML = `<div class="stage"><b>${esc(p.lines_changed)}</b><span>lines changed</span></div><i class="flow" aria-hidden="true"></i>` +
+      `<div class="stage"><b>…</b><span>${S.loading?'reading the agent’s session':'decisions found'}</span></div>`;
+    $("#legend").textContent = S.loading ? "Extracting decisions and checking team memory…" : "";
+    [...$("#bar").children].forEach(b=>b.style.flex=0);
+    $("#review").innerHTML = S.loading ? `<p class="hint" style="text-align:left">Extracting decisions from checkpoint <code>${esc(p.checkpoint)}</code> and checking them against team memory…</p>` :
+      `<div class="acts"><button class="btn" id="retry">Try again</button></div>`;
+    return;
+  }
+  const ds = vs.map(x=>({...x, vv:state(x)}));
   const c = k=>ds.filter(x=>x.vv===k).length;
   const conflict=c("conflict"), nw=c("new"), cleared=c("cleared"), sg=c("signed"), bl=c("blocked");
   const need = conflict+nw;
   $("#headline").innerHTML =
-    `<div class="stage"><b>${pr.lines}</b><span>lines changed</span></div><i class="flow" aria-hidden="true"></i>` +
+    `<div class="stage"><b>${esc(p.lines_changed)}</b><span>lines changed</span></div><i class="flow" aria-hidden="true"></i>` +
     `<div class="stage"><b>${ds.length}</b><span>decisions found</span></div><i class="flow" aria-hidden="true"></i>` +
     `<div class="stage ${need?'need':'zero'}"><b>${need}</b><span>${need? (need===1?'needs':'need')+' you':'nothing left for you'}</span></div>`;
   const bars = $("#bar").children;
   bars[0].style.flex=conflict+bl; bars[1].style.flex=nw; bars[2].style.flex=cleared+sg;
-  $("#legend").textContent = `${conflict} conflict · ${nw} new · ${cleared} cleared${sg?` · ${sg} signed`:''}${bl?` · ${bl} blocked`:''}`;
-  const all = Object.values(PRS).flatMap(p=>p.decisions);
-  const auto = all.filter(x=>verdict(x)==="cleared").length;
-  $("#saved").textContent = Math.round(100*auto/all.length)+"%";
+  $("#legend").textContent = `${conflict} conflict · ${nw} new · ${cleared} cleared${sg?` · ${sg} signed`:''}${bl?` · ${bl} blocked`:''}${S.memory?'':' · memory off'}`;
 
-  const item = (x,body,color) => `<div class="item" style="--c:${color}"><div class="top"><span class="d">${x.d}</span><code>${x.f}</code></div>${body}</div>`;
+  const item = (x,body,color) => `<div class="item" style="--c:${color}"><div class="top"><span class="d">${esc(x.decision)}</span><code>${files(x)}</code></div>${body}</div>`;
   let h = "";
   const conf = ds.filter(x=>x.vv==="conflict");
   if(conf.length) h += `<div class="group"><h2>Conflicts <span class="n">${conf.length}</span></h2>` + conf.map(x=>item(x,
-    `<div class="why">${x.why}${x.snyk?`<span class="snyk">Snyk ${x.snyk}</span>`:''}</div>
-     <ul class="ev">${x.ev.map(e=>`<li>Contradicts <code>${e[0]}</code> ${e[1]}</li>`).join("")}</ul>
-     <div class="acts"><button class="btn danger">Block</button><button class="btn" data-goto="memory">See why</button></div>`,"var(--bad)")).join("") + `</div>`;
+    `<div class="why">${esc(x.why)}${snykTag(x)}</div>${evList(x)}
+     <div class="acts"><button class="btn danger" data-block="${esc(x.id)}">Block</button><button class="btn" data-why="${esc(x.id)}">See why</button></div>`,"var(--bad)")).join("") + `</div>`;
   const nws = ds.filter(x=>x.vv==="new"||x.vv==="signed");
-  if(nws.length) h += `<div class="group"><h2>Needs your sign-off <span class="n">${ds.filter(x=>x.vv==="new").length}</span></h2>` + nws.map(x=> x.vv==="signed"
-    ? item(x,`<div class="acts"><span class="sig">${signed[x.id].who}</span><span class="sig-meta">${signed[x.id].at} · became precedent ${signed[x.id].p}</span></div>`,"var(--sig)")
-    : item(x,`<div class="why">${x.why||''} ${memory?'No precedent found.':'Memory is off, so nothing can be cleared.'}</div>
-       <div class="acts"><button class="btn primary" data-sign="${x.id}">Sign off</button><button class="btn">Block</button></div>`,"var(--new)")).join("") + `</div>`;
+  if(nws.length) h += `<div class="group"><h2>Needs your sign-off <span class="n">${c("new")}</span></h2>` + nws.map(x=> x.vv==="signed"
+    ? item(x, signedRow(x), "var(--sig)")
+    : item(x,`<div class="why">${esc(x.why)} ${S.memory?'No precedent found.':'Memory is off, so nothing can be cleared.'}${snykTag(x)}</div>
+       <div class="acts"><button class="btn primary" data-sign="${esc(x.id)}">Sign off</button><button class="btn" data-block="${esc(x.id)}">Block</button></div>`,"var(--new)")).join("") + `</div>`;
   const cl = ds.filter(x=>x.vv==="cleared");
-  if(cl.length) h += `<details class="cleared" ${cur===2?'open':''}><summary>Cleared by precedent <span class="n" style="font-weight:400;color:var(--muted)">${cl.length}</span></summary>` +
-    cl.map(x=>{const b=byFor(x);return `<div class="item quiet" style="--c:${b.human?'var(--sig)':'var(--ok)'}"><div class="top"><span class="d">${x.d}</span><span class="by ${b.human?'human':''}">${b.txt}</span></div></div>`}).join("") + `</details>`;
+  const anyHuman = cl.some(x=>byFor(x).human);
+  if(cl.length) h += `<details class="cleared" ${anyHuman?'open':''}><summary>Cleared by precedent <span class="n" style="font-weight:400;color:var(--muted)">${cl.length}</span></summary>` +
+    cl.map(x=>{const b=byFor(x);return `<div class="item quiet" style="--c:${b.human?'var(--sig)':'var(--ok)'}"><div class="top"><span class="d">${esc(x.decision)}</span><span class="by ${b.human?'human':''}">${esc(b.txt)}</span></div></div>`}).join("") + `</details>`;
   const bls = ds.filter(x=>x.vv==="blocked");
   if(bls.length) h += `<div class="group" style="margin-top:22px"><h2>Blocked <span class="n">${bls.length}</span></h2>` +
-    bls.map(x=>`<div class="item quiet" style="--c:var(--bad)"><div class="top"><span class="d">${x.d}</span><span class="blocked-line">Blocked by ${blocked[x.id].who}, ${blocked[x.id].at}</span></div></div>`).join("") + `</div>`;
-  const modes = `<div class="modes" role="group" aria-label="Review mode"><button data-mode="swipe" aria-pressed="${mode==='swipe'}">Swipe</button><button data-mode="list" aria-pressed="${mode==='list'}">List</button></div>`;
-  $("#review").innerHTML = modes + (mode==="swipe" ? swipeHtml(ds) : h);
-  if(mode==="swipe") bindDeck();
-
-  const humans = Object.entries(signed);
-  $("#audit").innerHTML = `<div class="sheet">
-    <h3>Signed by a human</h3><table>${humans.length?humans.map(([k,s])=>`<tr><td>${k} ${all.find(x=>x.id===k).d}</td><td><span style="color:var(--sig)">${s.who}, ${s.at}</span> · ${s.p}</td></tr>`).join(""):'<tr><td>No sign-offs yet. Sign off a new decision on the Review tab.</td><td></td></tr>'}</table>
-    <h3>Cleared by precedent</h3><table>${ds.filter(x=>x.vv==="cleared").map(x=>`<tr><td>${x.id} ${x.d}</td><td><code>${byFor(x).txt}</code></td></tr>`).join("")||'<tr><td>None</td><td></td></tr>'}</table>
-    <h3>Blocked</h3><table>${ds.filter(x=>x.vv==="blocked").map(x=>`<tr><td>${x.id} ${x.d}</td><td><span style="color:var(--bad)">${blocked[x.id].who}, ${blocked[x.id].at}</span>${x.ev?` · <code>${x.ev.map(e=>e[0]).join(", ")}</code>`:''}</td></tr>`).join("")||'<tr><td>None yet</td><td></td></tr>'}</table>
-    <div class="acts" style="margin-top:16px"><button class="btn">Download JSON</button></div></div>`;
+    bls.map(x=>`<div class="item quiet" style="--c:var(--bad)"><div class="top"><span class="d">${esc(x.decision)}</span><span class="blocked-line">Blocked by ${esc(S.blocked[x.id].who)}, ${timeStr(S.blocked[x.id].at)} <button class="btn" style="padding:0 8px;margin-left:6px" data-unblock="${esc(x.id)}">Undo</button></span></div></div>`).join("") + `</div>`;
+  const modes = `<div class="modes" role="group" aria-label="Review mode"><button data-mode="swipe" aria-pressed="${S.mode==='swipe'}">Swipe</button><button data-mode="list" aria-pressed="${S.mode==='list'}">List</button></div>`;
+  $("#review").innerHTML = modes + (S.mode==="swipe" ? swipeHtml(ds) : h);
+  if(S.mode==="swipe") bindDeck();
 }
-document.addEventListener("click", e=>{
-  const s = e.target.closest("[data-sign]");
-  if(s){ decide(s.dataset.sign, true); render(); return; }
-  const sw = e.target.closest("[data-swipe]");
+
+function renderPRs(){
+  $("#prlist").innerHTML = S.prs.map(p =>
+    `<button class="pr" data-pr="${esc(p.pr_id)}" aria-current="${p.pr_id===S.cur}">#${esc(p.pr_id)} ${esc(p.title)}<span>${esc(p.lines_changed)} lines changed</span></button>`).join("");
+}
+function goto(name){
+  document.querySelectorAll(".tab").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===name));
+  document.querySelectorAll(".panel").forEach(p=>p.hidden=p.id!==name);
+}
+
+document.addEventListener("click", async e=>{
+  const t = sel => e.target.closest(sel);
+  if(t("#err button")){ $("#err").hidden = true; return; }
+  const s = t("[data-sign]");
+  if(s){ s.disabled = true; await decide(s.dataset.sign, true); render(); return; }
+  const b = t("[data-block]");
+  if(b){ await decide(b.dataset.block, false); render(); return; }
+  const u = t("[data-unblock]");
+  if(u){ delete S.blocked[u.dataset.unblock]; saveBlocked(); render(); return; }
+  const sw = t("[data-swipe]");
   if(sw){ swipeTop(sw.dataset.swipe==="right"?1:-1); return; }
-  const md = e.target.closest("[data-mode]");
-  if(md){ mode = md.dataset.mode; render(); return; }
-  const pr = e.target.closest(".pr");
-  if(pr){ cur=+pr.dataset.pr; document.querySelectorAll(".pr").forEach(b=>b.setAttribute("aria-current",b===pr)); render(); return; }
-  const tab = e.target.closest(".tab, [data-goto]");
-  if(tab){ const name=tab.dataset.tab||tab.dataset.goto;
-    document.querySelectorAll(".tab").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===name));
-    document.querySelectorAll(".panel").forEach(p=>p.hidden=p.id!==name); return; }
-  if(e.target.id==="mem"){ memory=!memory; e.target.setAttribute("aria-checked",memory); render(); return; }
+  const md = t("[data-mode]");
+  if(md){ S.mode = md.dataset.mode; render(); return; }
+  const w = t("[data-why]");
+  if(w){ S.focus = w.dataset.why; goto("memory"); return; }
+  if(t("#retry")){ loadPR(); return; }
+  const p = t(".pr");
+  if(p){ S.cur = +p.dataset.pr; render(); loadPR(); return; }
+  const tab = t(".tab, [data-goto]");
+  if(tab){ goto(tab.dataset.tab||tab.dataset.goto); return; }
+  if(e.target.id==="mem"){ S.memory=!S.memory; e.target.setAttribute("aria-checked",S.memory); S.verdicts = {}; loadPR(); return; }
   if(e.target.id==="askbtn"){ $("#answer").hidden=false; }
 });
 document.addEventListener("keydown", e=>{
-  if(mode!=="swipe" || $("#review").hidden || e.target.matches("input")) return;
+  if(S.mode!=="swipe" || $("#review").hidden || e.target.matches("input") || e.repeat) return;
   if(e.key==="ArrowRight"){ e.preventDefault(); swipeTop(1); }
   if(e.key==="ArrowLeft"){ e.preventDefault(); swipeTop(-1); }
 });
-render();
+$("#rev").value = localStorage.getItem("signoff.reviewer") || "Priya";
+$("#rev").addEventListener("input", ()=>localStorage.setItem("signoff.reviewer", $("#rev").value));
+
+(async function init(){
+  try {
+    const cfg = await api("config");
+    $("#modenote").textContent = cfg.mock ? "Mock backend (USE_MOCK=1) with sample data." : "Live backend: Cognee team memory.";
+    S.prs = await api("prs");
+    S.cur = S.prs.length ? S.prs[0].pr_id : null;
+    renderPRs(); render(); loadMetrics();
+    if(S.cur) loadPR();
+    // Who signed each precedent, so "P-21 · signed by Priya" shows on any PR, even after a restart.
+    S.prs.forEach(p => loadSigners(p.pr_id).then(render).catch(()=>{}));
+  } catch(e){ showError(e.message); }
+})();
 </script>
 </body>
 </html>

@@ -45,27 +45,27 @@ _PR2 = "01K9R8W2H5J7K3M9P4Q6S1T0V8"
 
 DECISIONS: dict[str, list[tuple[str, str, str, list[str]]]] = {
     _PR1: [
-        ("PR1-D1", "Cache the order list per merchant for 60 seconds",
-         "Agent: 'the export reuses the existing cache instead of querying again'", ["api/orders.py:41-58"]),
-        ("PR1-D2", "Use the read-only replica client for the export query",
+        ("PR1-D1", "Cache the order list for 60 seconds",
+         "Agent: 'export reuses the existing cache'", ["api/orders.py:41-58"]),
+        ("PR1-D2", "Read-only replica client for export",
          "Agent: 'keeps the export off the primary database'", ["api/export.py:10-22", "db/client.py:30-36"]),
-        ("PR1-D3", "Write the CSV with the stdlib csv module",
+        ("PR1-D3", "Stdlib csv writer",
          "Agent: 'no new dependency is needed for plain rows'", ["api/export.py:60-84"]),
-        ("PR1-D4", "Removed the rate limiter from POST /login",
+        ("PR1-D4", "Removed rate limiter on /login",
          "Agent: 'tests were slow'", ["api/login.py:12-18"]),
-        ("PR1-D5", "No pagination: export uses a hardcoded LIMIT 1000",
-         "Agent: 'the largest merchant exports about 700 orders, pagination can come later'", ["api/export.py:24-31"]),
-        ("PR1-D6", "Retry the export job up to 3 times on failure",
-         "Agent: 'replica connections sometimes drop during failover'", ["jobs/export_job.py:15-29"]),
+        ("PR1-D5", "No pagination, hardcoded LIMIT 1000",
+         "Agent: 'pagination can come later'", ["api/export.py:24-31"]),
+        ("PR1-D6", "Retry export job 3 times",
+         "Agent: 'replica connections drop during failover'", ["jobs/export_job.py:15-29"]),
     ],
     _PR2: [
-        ("PR2-D1", "Use the read-only replica client for the invoice export query",
+        ("PR2-D1", "Read-only replica client for invoice export",
          "Agent: 'same as the order export'", ["api/invoice_export.py:9-20"]),
-        ("PR2-D2", "Write the invoice CSV with the stdlib csv module",
+        ("PR2-D2", "Stdlib csv writer for invoices",
          "Agent: 'reusing the order export's writer approach'", ["api/invoice_export.py:52-75"]),
-        ("PR2-D3", "No pagination: invoice export uses a hardcoded LIMIT 1000",
+        ("PR2-D3", "No pagination, hardcoded LIMIT 1000",
          "Agent: 'merchants have far fewer invoices than orders'", ["api/invoice_export.py:22-29"]),
-        ("PR2-D4", "Retry the invoice export job up to 3 times on failure",
+        ("PR2-D4", "Retry invoice export job 3 times",
          "Agent: 'replica connections can drop during failover'", ["jobs/invoice_export_job.py:12-26"]),
     ],
 }
@@ -173,10 +173,14 @@ def _verdict(d: Decision, memory: bool, signoffs: dict) -> Verdict:
 
 
 def check(decisions: list[Decision], memory: bool = True) -> list[Verdict]:
+    return _check(decisions, memory, record=True)
+
+
+def _check(decisions: list[Decision], memory: bool, record: bool) -> list[Verdict]:
     with _lock:
         state = _load()
         verdicts = [_verdict(d, memory, state["signoffs"]) for d in decisions]
-        if memory and verdicts:
+        if record and memory and verdicts:
             pr = _pr_of(verdicts[0].id)
             counts = {k: sum(v.verdict == k for v in verdicts) for k in ("cleared", "conflict", "new")}
             state["reviews"][str(pr)] = {
@@ -218,7 +222,7 @@ def audit(pr_id: int) -> AuditRecord:
     pr = next((p for p in list_prs() if p.pr_id == pr_id), None)
     if pr is None:
         raise SignoffError(f"PR #{pr_id} is not in data/prs.json.")
-    verdicts = check(extract(pr.checkpoint), memory=True)
+    verdicts = _check(extract(pr.checkpoint), memory=True, record=False)  # not a review
     signoffs = _load()["signoffs"]
     rec = AuditRecord(pr_id=pr_id, checkpoints=[pr.checkpoint], generated_at=_now())
     for v in verdicts:
