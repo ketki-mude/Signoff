@@ -70,6 +70,12 @@ def _review(args: argparse.Namespace) -> None:
     counts = {k: sum(1 for v in results if v.verdict == k) for k in ("cleared", "conflict", "new")}
     print(f"\n{counts['cleared']} cleared, {counts['conflict']} conflict, {counts['new']} new: "
           f"a human signs off {counts['new']} of {len(results)} decisions.")
+    if not args.no_memory:
+        from signoff import llm
+
+        provider, note = llm.last_provider()
+        if provider:
+            print(f"Verdicts by {provider}" + (f"; {note}" if note else "") + ".")
 
 
 def _signoff(args: argparse.Namespace) -> None:

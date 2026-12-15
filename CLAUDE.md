@@ -113,6 +113,11 @@ All config from .env (gitignored). Provide .env.example with names only.
 - Entire: `entire_io.explain()` runs `entire checkpoint explain --checkpoint <id> --full --no-pager`.
   `--json` exists but is metadata only (no transcript), so it's used only by `entire_io.metadata()`.
   Demo PRs name a fixture in `data/prs.json` (`"fixture"` field, not part of PRSummary) and never hit the CLI.
+- LLM providers (`signoff/llm.py`): AIsa first when `AISA_API_KEY` is set (`https://api.aisa.one/v1`, model
+  `AISA_MODEL` → `LLM_MODEL` → `gpt-6-luna`), then OpenAI with `LLM_API_KEY`. On 401/402/403/404 AIsa is skipped for
+  the rest of the process; on 408/429/5xx or network errors that call falls back. `llm.last_provider()` says who
+  answered; `review` prints it. Cognee stays on OpenAI (embeddings). Our AIsa account returned 402 "requires a paid
+  balance" for every model on 2026-12-15, so the demo currently runs on the OpenAI fallback until it is topped up.
 - LLM (`signoff/llm.py`): default model `gpt-6-luna` (same as Cognee's default, one key for both);
   temperature 0, dropped automatically if a model rejects it; JSON validated with pydantic, one retry.
 - `extract()` caches in `.cache/extract/<id>.json`, keyed by transcript SHA-256 + `EXTRACT_VERSION`

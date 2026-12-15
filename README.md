@@ -91,7 +91,7 @@ comes out 4 of 4 cleared, with no human time.
 | **Entire** | `entire checkpoint explain --full`, `--json` metadata, commit ↔ checkpoint trailers | The input: decisions come from the agent's checkpoint, not from the diff. Signoff was built with Entire on: every milestone commit links to its checkpoint, and one of our own checkpoints is loaded into Cognee, so Signoff can explain how it was built. |
 | **Snyk** | Snyk Code (SARIF), Snyk Open Source, AI-BOM, `snyk monitor` | Findings feed the verdicts: a high finding blocks clearing. The repo itself is scanned (Snyk Code: 0 issues) and tracked in the Snyk dashboard; see [SECURITY.md](SECURITY.md). |
 | **Hotdata** | REST API: workspaces, databases, CSV `append` loads, SQL `query` with `date_trunc` | Stores one row per review and computes the weekly trend with SQL. Numbers only: metrics are never read when deciding a verdict. Local SQLite mirror when offline. |
-| **AIsa** | OpenAI-compatible gateway via `LLM_BASE_URL` | Supported by the LLM client; our demo runs on OpenAI directly. |
+| **AIsa** | OpenAI-compatible gateway (`https://api.aisa.one/v1`, chat completions with JSON mode) | With `AISA_API_KEY` set, Signoff's own LLM calls (extracting decisions, verdicts, answers) go through AIsa first. If AIsa refuses (no balance, rate limit, outage), Signoff falls back to OpenAI and the review output says which provider answered. Cognee stays on OpenAI, because its stored embeddings come from OpenAI. |
 
 ## Review metrics in Hotdata
 
