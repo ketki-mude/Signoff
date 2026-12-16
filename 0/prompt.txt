@@ -1,0 +1,18 @@
+keep in right top bar 
+
+<pasted_content id="48de">
+In team memory now
+
+13
+items in Cognee
+1incident
+1ticket
+5standards
+5precedents
+1checkpoint
+Last remembered · 2:23 PM
+P-14 Retry the export job up to three times when it fails.
+signed by k.mude · PR #1
+</pasted_content id="48de">
+
+nicely with different colours
