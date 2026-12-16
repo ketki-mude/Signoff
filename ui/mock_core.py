@@ -304,3 +304,14 @@ def ask(question: str) -> Answer:
                "reviewers ignored them. Reading the coding agent's transcript showed each PR came down to "
                "about six real choices, so we switched to extracting decisions and checking those against memory.",
         sources=[Source(type="checkpoint", id=_PR1), Source(type="standard", id="STD-4")])
+
+
+def memory_status() -> dict:
+    """Mock of core.memory_status(): seed counts plus the mock's own sign-offs."""
+    signoffs = _load()["signoffs"]
+    datasets = {"incidents": 1, "tickets": 1, "standards": 5, "signoffs": 3 + len(signoffs), "checkpoints": 1}
+    last = max(signoffs.items(), key=lambda kv: kv[1].get("at", ""), default=None)
+    return {"total": sum(datasets.values()), "datasets": datasets,
+            "last_remembered": {"id": last[1]["precedent_id"], "decision": last[1]["decision"],
+                                "reviewer": last[1]["reviewer"], "pr_id": last[1]["pr_id"],
+                                "decision_id": last[0], "at": last[1]["at"]} if last else None}

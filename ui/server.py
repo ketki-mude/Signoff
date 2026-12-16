@@ -133,6 +133,11 @@ def metrics():
     return call("metrics").model_dump()
 
 
+@app.get("/api/memory")
+def memory_status():
+    return call("memory_status")
+
+
 @app.post("/api/ask")
 def ask(body: AskBody):
     return call("ask", body.question).model_dump()

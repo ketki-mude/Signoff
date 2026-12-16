@@ -85,3 +85,14 @@ def test_errors_are_readable_json(client):
     r = client.post("/api/sign_off", json={"pr_id": 1, "decision_id": "PR1-D5", "reviewer": "<b>x</b>"})
     assert r.status_code == 400 and "reviewer" in r.json()["error"].lower()
     assert client.get("/api/graph/../../etc").status_code in (404, 422)
+
+
+def test_memory_endpoint_on_mock():
+    from fastapi.testclient import TestClient
+
+    from ui.server import app
+
+    r = TestClient(app).get("/api/memory")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] >= 11 and set(body["datasets"]) == {"incidents", "tickets", "standards", "signoffs", "checkpoints"}

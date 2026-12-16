@@ -407,6 +407,17 @@ def why(target: str) -> dict:
     return info
 
 
+
+def memory_status() -> dict:
+    """What team memory holds right now, read from Cognee's own storage: items per dataset, and the
+    last precedent a person signed off (the most recent thing Signoff remembered)."""
+    datasets = {name: len(team_memory.stored_items(name)) for name in team_memory.SOURCES}
+    signed = [p for p in precedents() if p.get("at")]
+    last = max(signed, key=lambda p: p["at"]) if signed else None
+    keep = ("id", "decision", "reviewer", "pr_id", "decision_id", "at")
+    return {"total": sum(datasets.values()), "datasets": datasets,
+            "last_remembered": {k: last.get(k) for k in keep} if last else None}
+
 # --- metrics ------------------------------------------------------------------
 
 def metrics() -> Metrics:

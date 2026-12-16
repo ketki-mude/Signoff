@@ -43,6 +43,7 @@ audit(pr_id)                                -> AuditRecord
 graph(decision_id)                          -> Graph
 metrics()                                   -> Metrics
 ask(question)                               -> Answer
+memory_status()                             -> {total, datasets, last_remembered}   # added; UI sidebar
 ```
 ```json
 PRSummary:  {"pr_id": 1, "title": "Add order export endpoint", "lines_changed": 612, "checkpoint": "01K9..."}

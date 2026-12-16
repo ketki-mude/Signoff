@@ -72,3 +72,22 @@ def test_ask_drops_invented_sources(monkeypatch):
 def test_ask_with_empty_memory(monkeypatch):
     monkeypatch.setattr(core.team_memory, "answer", lambda q: ([], []))
     assert core.ask("anything").sources == []
+
+
+def test_memory_status_reports_counts_and_last_human_precedent(monkeypatch):
+    from signoff.memory import MemoryItem
+
+    items = {"incidents": ["INC-104"], "tickets": ["TCK-311"], "standards": ["STD-1", "STD-2"],
+             "signoffs": ["P03", "P-13", "P-14"], "checkpoints": []}
+    monkeypatch.setattr(core.team_memory, "stored_items", lambda d: [
+        MemoryItem(id=i, type="precedent", title=i, text=i) for i in items[d]])
+    monkeypatch.setattr(core, "precedents", lambda: [
+        {"id": "P03", "decision": "seed"},
+        {"id": "P-13", "decision": "LIMIT 1000", "reviewer": "k", "pr_id": 1, "decision_id": "PR1-D5",
+         "at": "2026-12-15T22:30:00Z"},
+        {"id": "P-14", "decision": "retry 3 times", "reviewer": "k", "pr_id": 1, "decision_id": "PR1-D6",
+         "at": "2026-12-15T22:31:00Z"},
+    ])
+    status = core.memory_status()
+    assert status["total"] == 7 and status["datasets"]["signoffs"] == 3
+    assert status["last_remembered"]["id"] == "P-14" and status["last_remembered"]["decision_id"] == "PR1-D6"
