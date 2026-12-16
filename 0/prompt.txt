@@ -1,0 +1,11 @@
+how we can show before and after memory usage , or last remember on ui
+
+---
+
+<task-notification>
+<task-id>bxgxq2fav</task-id>
+<tool-use-id>toolu_01UpFvTWwhFTqq1EJETP84AF</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-ketkimude-Migration-Signoff/a097529e-bebd-4ddf-a883-2cb5e71652df/tasks/bxgxq2fav.output</output-file>
+<status>failed</status>
+<summary>Background command "Restart the Signoff web UI on the real backend" failed with exit code 144</summary>
+</task-notification>
