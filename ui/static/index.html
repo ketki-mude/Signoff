@@ -1091,16 +1091,31 @@ function draw(){
     const minor = n.kind === "ticket" || n.kind === "checkpoint" || n.kind === "file" || n.kind === "concept";
     const show = !minor || focus || (hl && lit) || (!hl && fog(p.z) > .7);
     if(!show) return;
-    const name = n.kind === "project" ? "Project" : n.kind === "pr" ? `#${n.pr.pr_id} ${clip(n.label, 20)}`
-      : n.kind === "checkpoint" ? "checkpoint" : n.kind === "snyk" ? "Snyk"
-      : n.kind === "file" ? clip(n.id.slice(5).split("/").pop(), 22) : n.kind === "concept" ? clip(n.id.slice(8), 22) : n.id;
-    ctx.font = (n.kind === "pr" || n.kind === "project" ? '600 12.5px "IBM Plex Sans", sans-serif' : '600 11.5px "JetBrains Mono", monospace');
+    const name = nodeName(n, focus || (hl && lit));
+    ctx.font = (n.kind === "pr" || n.kind === "project" ? '600 12.5px "IBM Plex Sans", sans-serif'
+      : n.kind === "file" ? '600 11.5px "JetBrains Mono", monospace' : '600 12px "IBM Plex Sans", sans-serif');
     ctx.textAlign = "left"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(255,255,255,.92)";
     ctx.strokeText(name, p.x + r + 5, p.y + 4); ctx.fillStyle = n.kind === "project" || n.kind === "pr" ? "#283149" : pal.text; ctx.fillText(name, p.x + r + 5, p.y + 4);
   });
   ctx.globalAlpha = 1;
 }
 const clip = (t, n) => t.length > n ? t.slice(0, n-1) + "…" : t;
+// Canvas labels: the ID plus a few plain words, so the graph reads without clicking. Longer when lit.
+const clipWords = (t, n) => { if(t.length <= n) return t; const cut = t.slice(0, n); const sp = cut.lastIndexOf(" ");
+  return (sp > n * 0.5 ? cut.slice(0, sp) : cut).replace(/[\s,;:·-]+$/, "") + "…"; };
+const plain = t => String(t || "").replace(/`/g, "").replace(/\s+/g, " ").replace(/[.\s]+$/, "");
+const snykWords = t => plain(t).replace(/sample\//, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/^snyk/, "Snyk");
+function nodeName(n, wide){
+  const w = wide ? 48 : 28;
+  if(n.kind === "project") return "All pull requests";
+  if(n.kind === "pr") return `PR #${n.pr.pr_id} · ${clipWords(plain(n.label), wide ? 40 : 28)}`;
+  if(n.kind === "checkpoint") return "Agent session (Entire)";
+  if(n.kind === "snyk") return clipWords(snykWords(n.label), w);
+  if(n.kind === "file") return clip(n.id.slice(5).split("/").pop(), 22);
+  if(n.kind === "concept") return clip(n.id.slice(8), 22);
+  const text = plain(n.label);
+  return text && text !== n.id ? `${n.id} · ${clipWords(text, w)}` : n.id;
+}
 
 function select(id, user){
   G.sel = id && G.byId[id] ? id : null; G.dirty = true;
